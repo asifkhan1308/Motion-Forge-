@@ -1,0 +1,28 @@
+{
+  "manifestVersion": 5,
+  "id": "com.asifkhan.motionforge",
+  "name": "MotionForge",
+  "version": "0.2.0",
+  "main": "panel/index.html",
+  "host": { "app": "AEFT", "minVersion": "26.0.0" },
+  "entrypoints": [
+    {
+      "type": "panel",
+      "id": "motionforge",
+      "label": { "default": "MotionForge" },
+      "minimumSize": { "width": 300, "height": 420 },
+      "maximumSize": { "width": 1200, "height": 2000 },
+      "preferredDockedSize": { "width": 380, "height": 640 },
+      "preferredFloatingSize": { "width": 380, "height": 640 },
+      "icons": [
+        { "width": 23, "height": 23, "path": "icons/icon-normal.png", "scale": [1, 2], "theme": ["all"], "species": ["chrome"] }
+      ]
+    }
+  ],
+  "requiredPermissions": {
+    "localFileSystem": "request"
+  },
+  "icons": [
+    { "width": 48, "height": 48, "path": "icons/icon-normal.png", "scale": [1, 2], "theme": ["all"], "species": ["pluginList"] }
+  ]
+}

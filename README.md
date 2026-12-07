@@ -1,0 +1,148 @@
+# MotionForge 0.2.0 — Motion core
+
+MotionForge for After Effects 2022 and later. It runs as a CEP panel, and the
+same folder also loads as a UXP plugin for After Effects 2026 (a draft, not yet
+tested in After Effects). This release ships the shell every future studio
+plugs into, plus three studios:
+
+- **Springs.** Physical spring rigs on any keyframed property. Duration and bounce,
+  or mass, stiffness and damping, with a live preview, settle time in frames and
+  overshoot. Output is an expression driven by four Slider Controls per property
+  (for example "MF Position Stiffness"), so it stays editable in Effect Controls
+  without MotionForge installed and springs on different properties never
+  interfere. Bake turns it into plain keyframes; Remove returns to your original
+  keyframes. Works on Position (including separated X/Y/Z), Scale, Rotation,
+  Opacity and any other keyframable number or vector property.
+- **Curves.** Draw, pick or **read** a cubic Bezier and apply it to the selected
+  keyframes as native After Effects ease. Read copies the ease already on two
+  neighbouring keyframes. Shift snaps a handle to a 0.05 grid; Alt mirrors the
+  other handle. No expression, so it stays editable in the Graph Editor.
+- **Library.** Your saved presets plus the built-in springs, kept in
+  `<user data>/MotionForge/presets.json` (under UXP, in the plugin's own data
+  folder). Export and import as plain JSON files.
+
+The panel takes its colours from After Effects' own interface brightness.
+
+## Install for testing (unsigned, developer mode)
+
+### CEP panel (After Effects 2022 and later)
+
+1. **Allow unsigned panels.**
+   - Windows: open `regedit`, go to `HKEY_CURRENT_USER\Software\Adobe\CSXS.11`
+     (create the key if it is missing) and add a String value `PlayerDebugMode` = `1`.
+   - macOS: in Terminal, run `defaults write com.adobe.CSXS.11 PlayerDebugMode 1`.
+   - If After Effects uses a newer CEP runtime, repeat with `CSXS.12`.
+2. **Copy this whole folder** (the one containing `CSXS`, `panel`, `core`, `host`)
+   into the CEP extensions folder:
+   - Windows: `C:\Users\<you>\AppData\Roaming\Adobe\CEP\extensions\`
+   - macOS: `~/Library/Application Support/Adobe/CEP/extensions/`
+3. Restart After Effects and open **Window > Extensions > MotionForge**.
+
+Upgrading from 0.1.0: delete the old MotionForge folder first. Springs made with
+0.1.0 keep working, and Remove/Bake still clean up their shared sliders.
+
+To see console output while testing, open `http://localhost:8092` in Chrome
+while the panel is open (enabled by the `.debug` file).
+
+### UXP plugin (After Effects 2026, draft)
+
+Use this if the CEP panel does not appear in After Effects 2026 (one developer
+report says 2026 ignores the CEP folders), or to test the UXP version.
+
+1. Install **UXP Developer Tool** from the Creative Cloud desktop app. When it
+   asks, turn on Developer Mode.
+2. Start After Effects.
+3. In UXP Developer Tool choose **Add Plugin**, select `manifest.json` in this
+   folder, then **Load**. Use **Debug** there to see console output.
+
+The CEP panel and the UXP plugin share one code base and one folder: CEP reads
+`CSXS/manifest.xml`, UXP reads `manifest.json`. Run the checklist below in both,
+plus items 21–25.
+
+Opening `panel/index.html` in a normal browser runs **preview mode** with a sample
+selection, so the UI can be checked without After Effects.
+
+## Test checklist in After Effects
+
+Please report back on each line (a screenshot of anything odd helps):
+
+1. [ ] Panel opens; the top bar shows the comp name, frame rate and selection.
+2. [ ] Select a layer's Position with 2 keyframes → Springs says "Applies to 1 property".
+3. [ ] Apply spring → the layer moves with a spring; four `MF Spring` sliders appear in Effect Controls.
+4. [ ] Change Stiffness or Damping in Effect Controls → the motion updates.
+5. [ ] Move the second keyframe in time → the spring follows, with no jump.
+6. [ ] Edit > Undo removes the whole apply in one step.
+7. [ ] Remove → original keyframe motion comes back; sliders disappear.
+8. [ ] Apply again, then Bake → one keyframe per frame, no expression, no sliders.
+9. [ ] Scale and a 1D property (Rotation or Opacity) take a spring correctly.
+10. [ ] A locked layer is skipped with the reason shown.
+11. [ ] Curves: select 2+ neighbouring keyframes → Apply curve → Graph Editor shows the curve.
+12. [ ] Curves on Position with Back In Out → warning that overshoot was flattened on Position.
+13. [ ] Save a preset, find it in Library, export it, delete it, import the file back.
+14. [ ] File > Save, close and reopen the project → springs still play.
+15. [ ] Both expression engines: File > Project Settings > Expressions, try JavaScript and Legacy ExtendScript.
+16. [ ] Spring Position and Scale on one layer with different settings → each keeps its own motion and sliders.
+17. [ ] Separate Position's dimensions, select Position → X and Y Position are listed and take springs.
+18. [ ] Curves > Read on two keyframes you eased by hand in the Graph Editor → the editor shows that curve.
+19. [ ] Preferences > Appearance > Brightness: drag it → the panel recolours to match.
+20. [ ] Restart After Effects → saved presets are still in Library.
+
+UXP plugin only (After Effects 2026):
+
+21. [ ] UXP Developer Tool loads the plugin and the panel opens with no error message. If it says "scripting DOM is not reachable", send me the names it lists.
+22. [ ] The Springs preview and the Curves editor draw (they use a canvas, which UXP supports only in part).
+23. [ ] Items 3–11 behave the same as in the CEP panel.
+24. [ ] Export… and Import… open the system file dialogs; a saved preset is still there after restarting After Effects.
+25. [ ] Item 19 (brightness) recolours the panel.
+
+## How it is built
+
+```
+CSXS/manifest.xml      CEP panel for After Effects 22.0+ (AEFT)
+manifest.json          UXP plugin for After Effects 26.0+ (draft)
+core/                  pure JavaScript, no After Effects calls
+  spring.js            closed-form damped spring + keyframe chaining
+  easing.js            cubic Bezier, curve presets, conversion to AE ease
+  sequence.js          seeded random and stagger timing (used by the Sequence studio next)
+  presets.js           preset schema v1, validation, import/export
+  rig.js               builds the spring expression from spring.js itself
+host/hostscript.jsx    the only code that touches the project under CEP (ExtendScript, ES3)
+host/aehost.js         the same functions for UXP, called directly instead of through evalScript
+panel/                 UI shell and studios (Springs, Curves, Library)
+  js/host.js           MF.host: the one bridge studios use; picks a backend at load
+  js/backends/         cep.js, uxp.js, preview.js: everything runtime-specific
+test/                  83 automated tests: npm install && npm test
+scripts/build.js       npm run build -> clean dist/ ready for ZXP signing or UXP packaging
+```
+
+Studios never name CEP or UXP APIs; they call `MF.host` (project calls, theme,
+files), so adding or dropping a runtime touches one backend file.
+
+The spring expression is generated from the same functions the preview runs,
+so the preview is what renders. Tests check it against an independent physics
+simulation, run it frame by frame against the preview, parse it as ES3 for the
+legacy engine, and run the host adapter against a mock of the After Effects
+scripting API.
+
+## Build and sign
+
+```
+npm install
+npm run release        # tests, then build
+```
+
+`dist/MotionForge-<version>/` holds only what ships (no `.debug`, tests or dev
+files) and is checked for missing files and matching versions. The build prints
+the `ZXPSignCmd` commands to turn it into a signed `.zxp` (CEP). For UXP, load
+the same folder in UXP Developer Tool and use **Package** to make a `.ccx`.
+
+## Known limits in 0.2.0
+
+- A spring moves Position in a straight line between keyframes; curved motion
+  paths are ignored while the rig is on.
+- Bake cannot be undone except with Edit > Undo; there is no Unbake yet.
+- No licensing or Lite edition yet; both land before the paid release.
+- Not yet run inside After Effects. The checklist above is the first real test.
+- UXP is a draft. The app id `AEFT` and minimum version 26.0 in `manifest.json`
+  are unconfirmed, and preset saves under UXP are not crash-safe yet (CEP writes
+  a temporary file and renames it; UXP writes in place).

@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+/*
+ * Builds a clean, signable extension folder:
+ *   dist/MotionForge-<version>/      ready for ZXPSignCmd
+ *   dist/MotionForge-<version>.zip   unsigned, for manual install and testing
+ *
+ * Copies only what ships (CSXS, panel, core, host, icons, README) and
+ * leaves out .debug, tests, scripts, node_modules and package files.
+ * Fails the build if versions disagree, a file the panel or manifest
+ * references is missing, the host script is not ES3, or a dev file leaks in.
+ */
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+
+const ROOT = path.resolve(__dirname, "..");
+const SHIP = ["CSXS", "manifest.json", "panel", "core", "host", "icons", "README.md"];
+const NEVER = [".debug", "test", "scripts", "node_modules", "package.json", "package-lock.json", ".git", ".gitignore", "dist"];
+
+function fail(msg) { console.error("build failed: " + msg); process.exit(1); }
+function read(rel) { return fs.readFileSync(path.join(ROOT, rel), "utf8"); }
+
+/* ---------- Version must agree everywhere ---------- */
+const pkg = JSON.parse(read("package.json"));
+const manifest = read("CSXS/manifest.xml");
+const versions = {
+  "package.json": pkg.version,
+  "manifest bundle": (manifest.match(/ExtensionBundleVersion="([^"]+)"/) || [])[1],
+  "manifest extension": (manifest.match(/<Extension Id="[^"]+" Version="([^"]+)"/) || [])[1],
+  "host script": (read("host/hostscript.jsx").match(/MF_HOST_VERSION = "([^"]+)"/) || [])[1],
+  "uxp host script": (read("host/aehost.js").match(/MF_HOST_VERSION = "([^"]+)"/) || [])[1],
+  "panel bridge": (read("panel/js/host.js").match(/HOST_VERSION = "([^"]+)"/) || [])[1],
+  "uxp manifest": (JSON.parse(read("manifest.json")).version)
+};
+const distinct = [...new Set(Object.values(versions))];
+if (distinct.length !== 1 || !distinct[0]) {
+  fail("versions disagree: " + Object.entries(versions).map(([k, v]) => `${k}=${v}`).join(", "));
+}
+const VERSION = distinct[0];
+
+/* ---------- Host scripts must parse ---------- */
+try { require("acorn").parse(read("host/hostscript.jsx"), { ecmaVersion: 3 }); }
+catch (e) { fail("host/hostscript.jsx is not valid ES3: " + e.message); }
+try { require("acorn").parse(read("host/aehost.js"), { ecmaVersion: 2020 }); }
+catch (e) { fail("host/aehost.js does not parse: " + e.message); }
+
+/* ---------- Copy ---------- */
+const OUT = path.join(ROOT, "dist", "MotionForge-" + VERSION);
+fs.rmSync(path.join(ROOT, "dist"), { recursive: true, force: true });
+fs.mkdirSync(OUT, { recursive: true });
+
+function copy(rel) {
+  const src = path.join(ROOT, rel), dst = path.join(OUT, rel);
+  const st = fs.statSync(src);
+  if (st.isDirectory()) {
+    fs.mkdirSync(dst, { recursive: true });
+    for (const name of fs.readdirSync(src)) {
+      if (name.startsWith(".")) continue; // .DS_Store and friends
+      copy(path.join(rel, name));
+    }
+  } else {
+    fs.copyFileSync(src, dst);
+  }
+}
+SHIP.forEach(copy);
+
+/* ---------- Verify the output ---------- */
+function walk(dir, base = "") {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+    d.isDirectory() ? walk(path.join(dir, d.name), path.join(base, d.name)) : [path.join(base, d.name)]);
+}
+const files = walk(OUT);
+for (const f of files) {
+  if (NEVER.some((n) => f === n || f.startsWith(n + path.sep))) fail("dev file leaked into dist: " + f);
+}
+
+const exists = (rel) => fs.existsSync(path.join(OUT, rel));
+const html = fs.readFileSync(path.join(OUT, "panel/index.html"), "utf8");
+const refs = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => path.normalize(path.join("panel", m[1])));
+const manifestRefs = [...manifest.matchAll(/>\.\/([^<]+)</g)].map((m) => path.normalize(m[1]));
+for (const r of refs.concat(manifestRefs)) {
+  if (!exists(r)) fail("missing file referenced by the panel or manifest: " + r);
+}
+
+/* ---------- Zip (unsigned) ---------- */
+let zipped = false;
+try {
+  execFileSync("zip", ["-qr", "MotionForge-" + VERSION + ".zip", "MotionForge-" + VERSION], { cwd: path.join(ROOT, "dist") });
+  zipped = true;
+} catch (e) { /* zip not installed: the folder is still ready to sign */ }
+
+const bytes = files.reduce((n, f) => n + fs.statSync(path.join(OUT, f)).size, 0);
+console.log(`MotionForge ${VERSION}: ${files.length} files, ${(bytes / 1024).toFixed(1)} KB -> dist/MotionForge-${VERSION}/`);
+if (zipped) console.log(`Unsigned zip: dist/MotionForge-${VERSION}.zip`);
+console.log("\nSign for distribution (Adobe's ZXPSignCmd):");
+console.log("  ZXPSignCmd -selfSignedCert IN Maharashtra \"Asif Khan\" MotionForge <password> cert.p12   # once");
+console.log(`  ZXPSignCmd -sign dist/MotionForge-${VERSION} dist/MotionForge-${VERSION}.zxp cert.p12 <password> -tsa http://timestamp.digicert.com`);
+console.log("\nPackage for UXP: in UXP Developer Tool, Add Plugin -> dist/MotionForge-" + VERSION + "/manifest.json, then Package (.ccx).");

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Version="7.0" is the manifest schema (the highest CEP defines), not the
+  CEP runtime. The runtime is set by RequiredRuntime below.
+-->
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.asifkhan.motionforge"
+    ExtensionBundleVersion="0.2.0" ExtensionBundleName="MotionForge"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <ExtensionList>
+    <Extension Id="com.asifkhan.motionforge.panel" Version="0.2.0" />
+  </ExtensionList>
+  <ExecutionEnvironment>
+    <HostList>
+      <!-- AEFT = After Effects. 22.0 = After Effects 2022. -->
+      <Host Name="AEFT" Version="[22.0,99.9]" />
+    </HostList>
+    <LocaleList>
+      <Locale Code="All" />
+    </LocaleList>
+    <RequiredRuntimeList>
+      <!-- CEP 11 ships with After Effects 2022 and later. -->
+      <RequiredRuntime Name="CSXS" Version="11.0" />
+    </RequiredRuntimeList>
+  </ExecutionEnvironment>
+  <DispatchInfoList>
+    <Extension Id="com.asifkhan.motionforge.panel">
+      <DispatchInfo>
+        <Resources>
+          <MainPath>./panel/index.html</MainPath>
+          <ScriptPath>./host/hostscript.jsx</ScriptPath>
+          <CEFCommandLine>
+            <!-- Node is used to keep presets in the user data folder. -->
+            <Parameter>--enable-nodejs</Parameter>
+            <Parameter>--mixed-context</Parameter>
+          </CEFCommandLine>
+        </Resources>
+        <Lifecycle>
+          <AutoVisible>true</AutoVisible>
+        </Lifecycle>
+        <UI>
+          <Type>Panel</Type>
+          <Menu>MotionForge</Menu>
+          <Geometry>
+            <Size><Height>640</Height><Width>380</Width></Size>
+            <MinSize><Height>420</Height><Width>300</Width></MinSize>
+            <MaxSize><Height>2000</Height><Width>1200</Width></MaxSize>
+          </Geometry>
+          <Icons>
+            <Icon Type="Normal">./icons/icon-normal.png</Icon>
+            <Icon Type="RollOver">./icons/icon-rollover.png</Icon>
+            <Icon Type="DarkNormal">./icons/icon-normal.png</Icon>
+            <Icon Type="DarkRollOver">./icons/icon-rollover.png</Icon>
+          </Icons>
+        </UI>
+      </DispatchInfo>
+    </Extension>
+  </DispatchInfoList>
+</ExtensionManifest>
