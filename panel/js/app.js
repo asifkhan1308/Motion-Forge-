@@ -29,6 +29,7 @@
     currentId = id;
     Array.prototype.forEach.call(tabs.children, function (t) { t.setAttribute("aria-selected", String(t.dataset.id === id)); t.tabIndex = t.dataset.id === id ? 0 : -1; });
     view.setAttribute("aria-labelledby", "tab-" + id);
+    view.className = "view-" + id;
     current = mod.mount(view, ctx);
     try { window.localStorage.setItem("motionforge.tab", id); } catch (e) { /* storage unavailable */ }
   }
@@ -94,9 +95,9 @@
   MF.theme.onChange = function () { if (current && current.redraw) { current.redraw(); } };
   MF.theme.init();
   MF.host.handshake().then(function (problem) { if (problem) { MF.ui.toast(problem, "bad"); } });
-  var start = "springs";
+  var start = "saas";
   try { start = window.localStorage.getItem("motionforge.tab") || start; } catch (e) { /* storage unavailable */ }
-  show(MF.modules.some(function (m) { return m.id === start; }) ? start : "springs");
+  show(MF.modules.some(function (m) { return m.id === start; }) ? start : "saas");
   poll(true);
   startPolling();
 })(window.MF);

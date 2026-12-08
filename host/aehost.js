@@ -461,6 +461,641 @@ function mfApplyEase(args) {
   });
 }
 
+/* ---------- SaaS Animation Library ---------- */
+
+function mfSaasWriteKeys(prop, t0, t1, v0, v1, outEase, inEase) {
+  if (!prop || !prop.canVaryOverTime) { return; }
+  prop.setValueAtTime(t0, v0);
+  prop.setValueAtTime(t1, v1);
+  var k1 = prop.nearestKeyIndex(t0);
+  var k2 = prop.nearestKeyIndex(t1);
+  try {
+    var need = prop.keyInTemporalEase(k1).length;
+    if (outEase && outEase.length === need) {
+      prop.setInterpolationTypeAtKey(k1, AE.KeyframeInterpolationType.BEZIER, AE.KeyframeInterpolationType.BEZIER);
+      prop.setTemporalEaseAtKey(k1, prop.keyInTemporalEase(k1), mfEase(outEase));
+    }
+    if (inEase && inEase.length === need) {
+      prop.setInterpolationTypeAtKey(k2, AE.KeyframeInterpolationType.BEZIER, AE.KeyframeInterpolationType.BEZIER);
+      prop.setTemporalEaseAtKey(k2, mfEase(inEase), prop.keyOutTemporalEase(k2));
+    }
+  } catch (e) { /* keep linear keys if AE rejects ease */ }
+}
+
+function mfSaasApplyTracks(layer, args) {
+  var xform = layer.property("ADBE Transform Group");
+  var tracks = args.tracks || [];
+  if (args.threeD) { try { layer.threeDLayer = true; } catch (e3) {} }
+  if (args.motionBlur) { try { layer.motionBlur = true; } catch (emb) {} }
+  for (var i = 0; i < tracks.length; i++) {
+    var tr = tracks[i];
+    if (tr.prop === "opacity") {
+      mfSaasWriteKeys(xform.property("ADBE Opacity"), tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
+    } else if (tr.prop === "scale") {
+      var v0 = !layer.threeDLayer && tr.from.length > 2 ? [tr.from[0], tr.from[1]] : tr.from;
+      var v1 = !layer.threeDLayer && tr.to.length > 2 ? [tr.to[0], tr.to[1]] : tr.to;
+      mfSaasWriteKeys(xform.property("ADBE Scale"), tr.t0, tr.t1, v0, v1, tr.outEase, tr.inEase);
+    } else if (tr.prop === "positionOffset") {
+      var posProp = xform.property("ADBE Position");
+      if (posProp) {
+        var basePos = posProp.valueAtTime(tr.t0, false);
+        var p0 = [basePos[0] + tr.from[0], basePos[1] + tr.from[1]];
+        var p1 = [basePos[0] + tr.to[0], basePos[1] + tr.to[1]];
+        if (basePos.length > 2) { p0.push(basePos[2]); p1.push(basePos[2]); }
+        mfSaasWriteKeys(posProp, tr.t0, tr.t1, p0, p1, tr.outEase, tr.inEase);
+      }
+    } else if (tr.prop === "rotateX" && layer.threeDLayer) {
+      mfSaasWriteKeys(xform.property("ADBE Rotate X"), tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
+    } else if (tr.prop === "rotateY" && layer.threeDLayer) {
+      mfSaasWriteKeys(xform.property("ADBE Rotate Y"), tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
+    } else if (tr.prop === "rotateZ") {
+      mfSaasWriteKeys(xform.property("ADBE Rotate Z"), tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
+    } else if (tr.prop === "blur") {
+      var fx = layer.property("ADBE Effect Parade");
+      if (fx && fx.canAddProperty("ADBE Gaussian Blur 2")) {
+        var blurEff = fx.property("MF SaaS Blur") || fx.addProperty("ADBE Gaussian Blur 2");
+        blurEff.name = "MF SaaS Blur";
+        mfSaasWriteKeys(blurEff.property(1), tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
+      }
+    }
+  }
+}
+
+function mfSaasCreateComponent(comp, args) {
+  var dims = args.dimensions || [720, 420];
+  var cols = args.colors || {};
+  var layer;
+  if (args.layerKind === "text") {
+    layer = comp.layers.addText(String(args.headline || args.presetName || "MotionForge"));
+  } else {
+    layer = comp.layers.addShape();
+    var contents = layer.property("ADBE Root Vectors Group");
+    if (contents && contents.canAddProperty("ADBE Vector Group")) {
+      var grp = contents.addProperty("ADBE Vector Group");
+      grp.name = "SaaS Surface";
+      var rect = grp.property("ADBE Vectors Group").addProperty("ADBE Vector Shape - Rect");
+      rect.property("ADBE Vector Rect Size").setValue([dims[0], dims[1]]);
+      rect.property("ADBE Vector Rect Roundness").setValue(Number(args.borderRadius) || 14);
+      var fill = grp.property("ADBE Vectors Group").addProperty("ADBE Vector Graphic - Fill");
+      if (cols.surface) { fill.property("ADBE Vector Fill Color").setValue(cols.surface); }
+      var stroke = grp.property("ADBE Vectors Group").addProperty("ADBE Vector Graphic - Stroke");
+      if (cols.primary) { stroke.property("ADBE Vector Stroke Color").setValue(cols.primary); }
+      stroke.property("ADBE Vector Stroke Width").setValue(Number(args.borderWidth) || 1.5);
+    }
+    var fx = layer.property("ADBE Effect Parade");
+    if (fx && args.shadowSoftness > 0 && fx.canAddProperty("ADBE Drop Shadow")) {
+      var sh = fx.addProperty("ADBE Drop Shadow");
+      sh.name = "MF SaaS Shadow";
+    }
+  }
+  layer.name = "MF · " + (args.presetName || "SaaS Element");
+  layer.inPoint = Math.max(0, Number(args.startTime) || 0);
+  try { layer.comment = "MF_SAAS:" + JSON.stringify(args.meta || {}); } catch (ec) {}
+  mfSaasApplyTracks(layer, args);
+  return layer;
+}
+
+function mfApplySaasPreset(args) {
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  return mfWithUndo("SaaS " + (args.presetName || "Preset"), function (comp) {
+    var created = [], applied = 0, skipped = [], targets = [];
+    if (args.mode === "modifier") {
+      if (args.targetLayerIndex >= 1 && args.targetLayerIndex <= comp.numLayers) {
+        targets.push(comp.layer(args.targetLayerIndex));
+      } else {
+        for (var i = 0; i < comp.selectedLayers.length; i++) { targets.push(comp.selectedLayers[i]); }
+      }
+      if (!targets.length) { throw new Error("Select a layer to apply this modifier."); }
+      for (var j = 0; j < targets.length; j++) {
+        var layer = targets[j];
+        if (layer.locked) { skipped.push({ name: layer.name, reason: "layer is locked" }); continue; }
+        try {
+          mfSaasApplyTracks(layer, args);
+          try { layer.comment = "MF_SAAS:" + JSON.stringify(args.meta || {}); } catch (ec2) {}
+          applied++;
+        } catch (el) {
+          skipped.push({ name: layer.name, reason: mfErr(el) });
+        }
+      }
+      return { mode: "modifier", applied: applied, skipped: skipped, created: created };
+    }
+    var createdLayer = mfSaasCreateComponent(comp, args);
+    created.push({ index: createdLayer.index, name: createdLayer.name });
+    return { mode: "component", applied: 1, skipped: skipped, created: created };
+  });
+}
+
+function mfRemoveSaasLayer(args) {
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  return mfWithUndo("Remove SaaS Layer", function (comp) {
+    var idx = Number(args.layerIndex) || 0;
+    if (idx < 1 || idx > comp.numLayers) { throw new Error("Layer no longer exists."); }
+    var layer = comp.layer(idx);
+    if (layer.locked) { throw new Error("Layer is locked."); }
+    layer.remove();
+    return { removed: 1 };
+  });
+}
+
+function mfBuildAeProject(args) {
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  if (!AE.app.project) { AE.app.newProject(); }
+  AE.app.beginUndoGroup("MotionForge Build AE Project");
+  try {
+    var compName = String(args.compName || "MotionForge SaaS Kit");
+    var w = Math.max(320, Math.round(Number(args.width) || 1920));
+    var h = Math.max(320, Math.round(Number(args.height) || 1080));
+    var fps = Math.max(12, Math.min(120, Number(args.fps) || 30));
+    var dur = Math.max(2, Math.min(120, Number(args.duration) || 10));
+    var folder = AE.app.project.items.addFolder("MotionForge SaaS Kit");
+    var comp = AE.app.project.items.addComp(compName, w, h, 1, dur, fps);
+    comp.parentFolder = folder;
+    if (args.bgColor) { comp.bgColor = args.bgColor; }
+
+    var ctrlNull = comp.layers.addNull();
+    ctrlNull.name = "CONTROLS";
+    ctrlNull.guideLayer = true;
+    var bg = comp.layers.addSolid(args.bgColor || [0.043, 0.047, 0.063], "MF · Studio Backdrop", w, h, 1, dur);
+    bg.locked = true;
+
+    var items = args.items || [];
+    var created = [];
+    for (var i = 0; i < items.length; i++) {
+      var layer = mfSaasCreateComponent(comp, items[i]);
+      try { layer.moveBefore(bg); } catch (emv) {}
+      created.push({ index: layer.index, name: layer.name });
+    }
+    try { ctrlNull.moveToBeginning(); } catch (em2) {}
+    try { comp.openInViewer(); } catch (eov) {}
+    return mfOk({ built: true, compName: comp.name, width: w, height: h, fps: fps, layers: created.length });
+  } catch (e) {
+    return mfFail(mfErr(e));
+  } finally {
+    AE.app.endUndoGroup();
+  }
+}
+
+function mfImportSaasAep(args) {
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  return mfWithUndo("SaaS Kit Import " + (args.presetName || "Template"), function (comp) {
+    var createdLayer = mfSaasCreateComponent(comp, args);
+    return {
+      mode: "procedural-fallback",
+      reused: false,
+      applied: 1,
+      created: [{ index: createdLayer.index, name: createdLayer.name }],
+      skipped: []
+    };
+  });
+}
+
+function mfApplyBrandKitAll(args) {
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  if (!AE.app.project) { return mfFail("Open a project first."); }
+  AE.app.beginUndoGroup("SaaS Kit: Apply Brand Kit to All");
+  try {
+    var updated = 0;
+    for (var i = 1; i <= AE.app.project.numItems; i++) {
+      var item = AE.app.project.item(i);
+      if (!(item instanceof AE.CompItem)) { continue; }
+      for (var j = 1; j <= item.numLayers; j++) {
+        var layer = item.layer(j);
+        if (layer.locked) { continue; }
+        if (layer.name !== "CONTROLS" && layer.name !== "MF Brand Controls") { continue; }
+        var fx = layer.property("ADBE Effect Parade");
+        if (!fx) { continue; }
+        var ef;
+        if (args.primaryRgb) { ef = fx.property("Primary Accent") || fx.property("Primary Color"); if (ef) { ef.property(1).setValue(args.primaryRgb); } }
+        if (args.secondaryRgb) { ef = fx.property("Secondary Accent"); if (ef) { ef.property(1).setValue(args.secondaryRgb); } }
+        if (args.surfaceRgb) { ef = fx.property("Surface Dark") || fx.property("Surface Color"); if (ef) { ef.property(1).setValue(args.surfaceRgb); } }
+        if (args.surfaceLightRgb) { ef = fx.property("Surface Light"); if (ef) { ef.property(1).setValue(args.surfaceLightRgb); } }
+        if (args.textRgb) { ef = fx.property("Text Primary") || fx.property("Text Color"); if (ef) { ef.property(1).setValue(args.textRgb); } }
+        if (args.mutedRgb) { ef = fx.property("Muted Text"); if (ef) { ef.property(1).setValue(args.mutedRgb); } }
+        if (args.borderRadius != null) { ef = fx.property("Global Corner Radius") || fx.property("Corner Radius"); if (ef) { ef.property(1).setValue(Number(args.borderRadius)); } }
+        if (args.themeModeNum != null) { ef = fx.property("Theme Mode"); if (ef) { ef.property(1).setValue(Number(args.themeModeNum)); } }
+        updated++;
+      }
+    }
+    return mfOk({ updated: updated });
+  } catch (e) {
+    return mfFail(mfErr(e));
+  } finally {
+    AE.app.endUndoGroup();
+  }
+}
+
+function mfExportSelectedAep(args) {
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  var comp = mfActiveComp();
+  if (!comp) { return mfFail("Open a composition to export as .AEP."); }
+  AE.app.beginUndoGroup("SaaS Kit: Export Standalone .AEP");
+  try {
+    if (args.reduceProject !== false && typeof AE.app.project.reduceProject === "function") {
+      AE.app.project.reduceProject([comp]);
+    }
+    var saved = typeof AE.app.project.saveWithDialog === "function" ? AE.app.project.saveWithDialog() : false;
+    return mfOk({ exported: !!saved, compName: comp.name });
+  } catch (e) {
+    return mfFail(mfErr(e));
+  } finally {
+    AE.app.endUndoGroup();
+  }
+}
+
+/* ---------- Expression Library ---------- */
+
+function mfExprMatchName(propKey) {
+  if (propKey === "position") { return "ADBE Position"; }
+  if (propKey === "scale") { return "ADBE Scale"; }
+  if (propKey === "rotation") { return "ADBE Rotate Z"; }
+  if (propKey === "opacity") { return "ADBE Opacity"; }
+  return null;
+}
+
+function mfCollectExprTargets(comp, targetProp) {
+  var list = [], seen = {}, i, j, m, layer, props, expanded, p, xform, match, id;
+  var matchName = mfExprMatchName(targetProp);
+  for (i = 0; i < comp.selectedLayers.length; i++) {
+    layer = comp.selectedLayers[i];
+    if (matchName) {
+      xform = layer.property("ADBE Transform Group");
+      match = xform ? xform.property(matchName) : null;
+      if (match) {
+        expanded = mfExpand(match, layer);
+        for (m = 0; m < expanded.length; m++) {
+          list.push({ layer: layer, prop: expanded[m] });
+        }
+      }
+      continue;
+    }
+    props = layer.selectedProperties;
+    var foundOnLayer = false;
+    for (j = 0; j < props.length; j++) {
+      expanded = mfExpand(props[j], layer);
+      for (m = 0; m < expanded.length; m++) {
+        p = expanded[m];
+        if (!mfIsAnimatable(p)) { continue; }
+        id = layer.index + ":" + mfPropPath(p).join(".");
+        if (seen[id]) { continue; }
+        seen[id] = true;
+        list.push({ layer: layer, prop: p });
+        foundOnLayer = true;
+      }
+    }
+    if (!foundOnLayer) {
+      xform = layer.property("ADBE Transform Group");
+      match = xform ? xform.property("ADBE Position") : null;
+      if (match) {
+        expanded = mfExpand(match, layer);
+        for (m = 0; m < expanded.length; m++) {
+          list.push({ layer: layer, prop: expanded[m] });
+        }
+      }
+    }
+  }
+  return list;
+}
+
+function mfApplyExpression(args) {
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  if (!args || !args.expression) { return mfFail("Expression code is empty."); }
+  return mfWithUndo("Apply Expression " + (args.name || ""), function (comp) {
+    var targets = mfCollectExprTargets(comp, args.targetProp || "auto");
+    if (!targets.length) { throw new Error("Select at least one layer or property first."); }
+    var applied = 0, skipped = [], sliders = args.sliders || [], i, j, item, layer, p;
+    for (i = 0; i < targets.length; i++) {
+      item = targets[i];
+      layer = item.layer;
+      p = item.prop;
+      try {
+        if (layer.locked) { skipped.push({ name: mfLabel(layer, p), reason: "layer is locked" }); continue; }
+        if (!p.canSetExpression) { skipped.push({ name: mfLabel(layer, p), reason: "does not accept expressions" }); continue; }
+        if (p.expression !== "" && !args.replaceExpressions) {
+          skipped.push({ name: mfLabel(layer, p), reason: "already has an expression" });
+          continue;
+        }
+        for (j = 0; j < sliders.length; j++) {
+          mfEnsureSlider(layer, sliders[j].name, sliders[j].value);
+        }
+        p.expression = String(args.expression);
+        p.expressionEnabled = true;
+        p.valueAtTime(comp.time, false);
+        if (p.expressionError) {
+          var why = p.expressionError;
+          p.expression = "";
+          skipped.push({ name: mfLabel(layer, p), reason: "expression error: " + why });
+          continue;
+        }
+        applied++;
+      } catch (e) {
+        skipped.push({ name: mfLabel(layer, p), reason: mfErr(e) });
+      }
+    }
+    return { applied: applied, skipped: skipped };
+  });
+}
+
+function mfRemoveExpression(args) {
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  return mfWithUndo("Remove Expression", function (comp) {
+    var targets = mfCollectExprTargets(comp, (args && args.targetProp) || "auto");
+    if (!targets.length) { throw new Error("Select a layer or property first."); }
+    var removed = 0, skipped = [], i, item, layer, p;
+    for (i = 0; i < targets.length; i++) {
+      item = targets[i];
+      layer = item.layer;
+      p = item.prop;
+      try {
+        if (layer.locked) { skipped.push({ name: mfLabel(layer, p), reason: "layer is locked" }); continue; }
+        if (p.canSetExpression && p.expression !== "") {
+          p.expression = "";
+          removed++;
+        }
+      } catch (e) {
+        skipped.push({ name: mfLabel(layer, p), reason: mfErr(e) });
+      }
+    }
+    return { removed: removed, skipped: skipped };
+  });
+}
+
+function mfHex2(n) {
+  var v = Math.max(0, Math.min(255, Math.round(n)));
+  var s = v.toString(16).toUpperCase();
+  return s.length < 2 ? "0" + s : s;
+}
+
+function mfAeRgbToHex(rgb) {
+  if (!mfIsArray(rgb) || rgb.length < 3) { return null; }
+  var scale = (rgb[0] <= 1.01 && rgb[1] <= 1.01 && rgb[2] <= 1.01) ? 255 : 1;
+  return "#" + mfHex2(rgb[0] * scale) + mfHex2(rgb[1] * scale) + mfHex2(rgb[2] * scale);
+}
+
+function mfScanVectorGroupColors(group, layerName, out, depth) {
+  if (!group || depth > 5 || out.length >= 64) { return; }
+  var n = 0, i, prop, mn, hex;
+  try { n = group.numProperties; } catch (e) { return; }
+  for (i = 1; i <= n && out.length < 64; i++) {
+    prop = group.property(i);
+    if (!prop) { continue; }
+    mn = "";
+    try { mn = prop.matchName || ""; } catch (e2) {}
+    if (mn === "ADBE Vector Fill Color" || mn === "ADBE Vector Stroke Color") {
+      try {
+        hex = mfAeRgbToHex(prop.value);
+        if (hex) {
+          out.push({
+            hex: hex,
+            role: mn === "ADBE Vector Fill Color" ? "accent" : "neutral",
+            source: mn === "ADBE Vector Fill Color" ? "shape-fill" : "shape-stroke",
+            layerName: layerName,
+            weight: mn === "ADBE Vector Fill Color" ? 2.2 : 1.0
+          });
+        }
+      } catch (e3) {}
+    } else if (prop.numProperties && prop.numProperties > 0) {
+      mfScanVectorGroupColors(prop, layerName, out, depth + 1);
+    }
+  }
+}
+
+function mfAnalyzeProjectColors() {
+  try {
+    mfAssertHost();
+    var comp = mfActiveComp();
+    if (!comp) { return mfFail("Open a composition first to analyze its colors."); }
+    var samples = [];
+    var bgHex = null;
+    try { bgHex = mfAeRgbToHex(comp.bgColor); } catch (ebg) {}
+
+    var maxLayers = Math.min(comp.numLayers, 40);
+    var i, j, layer, fx, eff, cProp, hex, td, vRoot;
+    for (i = 1; i <= maxLayers && samples.length < 64; i++) {
+      layer = comp.layer(i);
+      if (!layer) { continue; }
+      try { if (layer.enabled === false && layer.name !== "CONTROLS") { continue; } } catch (een) {}
+
+      try {
+        fx = layer.property("ADBE Effect Parade");
+        if (fx && fx.numProperties > 0) {
+          for (j = 1; j <= fx.numProperties && samples.length < 64; j++) {
+            eff = fx.property(j);
+            if (!eff) { continue; }
+            if (eff.matchName === "ADBE Color Control" || eff.matchName === "ADBE Fill") {
+              cProp = eff.matchName === "ADBE Fill" ? eff.property("ADBE Fill-0002") : eff.property(1);
+              if (cProp) {
+                hex = mfAeRgbToHex(cProp.value);
+                if (hex) {
+                  samples.push({
+                    hex: hex,
+                    role: /surface/i.test(eff.name) ? "surface" : (/text/i.test(eff.name) ? "text" : "control-accent"),
+                    source: eff.matchName === "ADBE Color Control" ? "control-accent" : "effect-fill",
+                    layerName: layer.name + " · " + eff.name,
+                    weight: layer.name === "CONTROLS" ? 3.0 : 2.0
+                  });
+                }
+              }
+            }
+          }
+        }
+      } catch (efx) {}
+
+      try {
+        if (layer.source && layer.source.mainSource && AE.SolidSource && (layer.source.mainSource instanceof AE.SolidSource)) {
+          hex = mfAeRgbToHex(layer.source.mainSource.color);
+          if (hex) {
+            samples.push({ hex: hex, role: "solid", source: "solid", layerName: layer.name, weight: 1.8 });
+          }
+        }
+      } catch (esol) {}
+
+      try {
+        if (AE.TextLayer && (layer instanceof AE.TextLayer)) {
+          td = layer.property("ADBE Text Properties").property("ADBE Text Document").value;
+          if (td && td.applyFill && td.fillColor) {
+            hex = mfAeRgbToHex(td.fillColor);
+            if (hex) {
+              samples.push({ hex: hex, role: "text", source: "text-fill", layerName: layer.name, weight: 1.6 });
+            }
+          }
+        }
+      } catch (etxt) {}
+
+      try {
+        if (AE.ShapeLayer && (layer instanceof AE.ShapeLayer)) {
+          vRoot = layer.property("ADBE Root Vectors Group");
+          if (vRoot) { mfScanVectorGroupColors(vRoot, layer.name, samples, 0); }
+        }
+      } catch (eshp) {}
+    }
+
+    return mfOk({
+      compName: comp.name,
+      width: comp.width,
+      height: comp.height,
+      layerCount: comp.numLayers,
+      bgColor: bgHex || "#14151A",
+      samples: samples
+    });
+  } catch (e) {
+    return mfFail("Could not analyze composition colors: " + mfErr(e));
+  }
+}
+
+function mfComposerUpsertMarker(layer, tag, atTime) {
+  try {
+    var mk = layer.property("ADBE Marker");
+    for (var i = mk.numKeys; i >= 1; i--) {
+      if (mk.keyValue(i).comment === tag) { mk.removeKey(i); }
+    }
+    if (AE.MarkerValue) { mk.setValueAtTime(atTime, new AE.MarkerValue(tag)); }
+  } catch (emk) {}
+}
+
+function mfComposerApply(args) {
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  if (!args.presetId) { return mfFail("Missing Composer preset payload."); }
+  return mfWithUndo("Composer: " + String(args.presetName || "Preset"), function (comp) {
+    if (args.slot === "insert" || args.kind === "accent" || args.kind === "camera") {
+      var layer = comp.layers.addShape();
+      layer.name = "MF · " + String(args.presetName || "Accent");
+      layer.inPoint = comp.time;
+      return { applied: 1, mode: "insert", created: [{ index: layer.index, name: layer.name }], skipped: [] };
+    }
+    var layers = comp.selectedLayers;
+    if (!layers || !layers.length) { throw new Error("Select at least one layer first."); }
+    var applied = 0, skipped = [], cfg = args.settings || {};
+    var durIn = Math.max(0.08, Number(cfg.durationIn) || 0.65);
+    var durOut = Math.max(0.08, Number(cfg.durationOut) || 0.65);
+    var map = [
+      ["position", "ADBE Position"],
+      ["scale", "ADBE Scale"],
+      ["rotation", "ADBE Rotate Z"],
+      ["rotateX", "ADBE Rotate X"],
+      ["rotateY", "ADBE Rotate Y"],
+      ["opacity", "ADBE Opacity"]
+    ];
+    for (var i = 0; i < layers.length; i++) {
+      var ly = layers[i];
+      if (ly.locked) { skipped.push({ name: ly.name, reason: "layer is locked" }); continue; }
+      try {
+        if (args.threeD) { try { ly.threeDLayer = true; } catch (e3) {} }
+        if (cfg.motionBlur) { try { ly.motionBlur = true; } catch (emb) {} }
+        var sliders = args.sliders || [];
+        for (var s = 0; s < sliders.length; s++) { mfEnsureSlider(ly, sliders[s].name, Number(sliders[s].value)); }
+        if (args.kind === "transition" && args.engineMode !== "keyframes") {
+          if (args.slot === "in" || args.slot === "both") { mfComposerUpsertMarker(ly, "MF IN", ly.inPoint + durIn); }
+          if (args.slot === "out" || args.slot === "both") { mfComposerUpsertMarker(ly, "MF OUT", Math.max(ly.inPoint + 0.1, ly.outPoint - durOut)); }
+        }
+        var xf = ly.property("ADBE Transform Group");
+        var ex = args.expressions || {};
+        for (var j = 0; j < map.length; j++) {
+          if (ex[map[j][0]]) {
+            var pr = xf.property(map[j][1]);
+            if (pr && pr.canSetExpression) { pr.expression = String(ex[map[j][0]]); pr.expressionEnabled = true; }
+          }
+        }
+        applied++;
+      } catch (el) {
+        skipped.push({ name: ly.name, reason: mfErr(el) });
+      }
+    }
+    return { applied: applied, mode: args.engineMode || "marker-rig", slot: args.slot || "in", skipped: skipped };
+  });
+}
+
+function mfComposerRemove() {
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  return mfWithUndo("Composer: Remove Rig", function (comp) {
+    var layers = comp.selectedLayers;
+    if (!layers || !layers.length) { throw new Error("Select at least one layer first."); }
+    var removed = 0;
+    var props = ["ADBE Position", "ADBE Scale", "ADBE Rotate Z", "ADBE Rotate X", "ADBE Rotate Y", "ADBE Opacity"];
+    for (var i = 0; i < layers.length; i++) {
+      var ly = layers[i];
+      if (ly.locked) { continue; }
+      var xf = ly.property("ADBE Transform Group");
+      for (var j = 0; j < props.length; j++) {
+        try {
+          var pr = xf.property(props[j]);
+          if (pr && pr.canSetExpression && /MotionForge Composer/.test(pr.expression)) { pr.expression = ""; }
+        } catch (ep) {}
+      }
+      removed++;
+    }
+    return { removed: removed };
+  });
+}
+
+function mfMoveAnchorPoint(args) {
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  var ax = args.ax != null ? Number(args.ax) : 0.5;
+  var ay = args.ay != null ? Number(args.ay) : 0.5;
+  var centerComp = !!args.centerInComp;
+  return mfWithUndo("Composer: Move Anchor Point", function (comp) {
+    var layers = comp.selectedLayers;
+    if (!layers || !layers.length) { throw new Error("Select at least one layer first."); }
+    var moved = 0, skipped = [];
+    for (var i = 0; i < layers.length; i++) {
+      var ly = layers[i];
+      if (ly.locked) { skipped.push({ name: ly.name, reason: "layer is locked" }); continue; }
+      try {
+        var rect = ly.sourceRectAtTime(comp.time, false);
+        var xf = ly.property("ADBE Transform Group");
+        var apP = xf.property("ADBE Anchor Point");
+        var posP = xf.property("ADBE Position");
+        var scP = xf.property("ADBE Scale");
+        var ap = apP.valueAtTime(comp.time, false);
+        var pos = posP.valueAtTime(comp.time, false);
+        var sc = scP.valueAtTime(comp.time, false);
+        var newAx = rect.left + rect.width * ax;
+        var newAy = rect.top + rect.height * ay;
+        var dx = (newAx - ap[0]) * (sc[0] / 100);
+        var dy = (newAy - ap[1]) * (sc[1] / 100);
+        apP.setValue(ap.length > 2 ? [newAx, newAy, ap[2]] : [newAx, newAy]);
+        if (centerComp) {
+          posP.setValue(pos.length > 2 ? [comp.width / 2, comp.height / 2, pos[2]] : [comp.width / 2, comp.height / 2]);
+        } else {
+          posP.setValue(pos.length > 2 ? [pos[0] + dx, pos[1] + dy, pos[2]] : [pos[0] + dx, pos[1] + dy]);
+        }
+        moved++;
+      } catch (e2) {
+        skipped.push({ name: ly.name, reason: mfErr(e2) });
+      }
+    }
+    return { moved: moved, skipped: skipped };
+  });
+}
+
+function mfShiftLayers(args) {
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  return mfWithUndo("Composer: Shift Layers", function (comp) {
+    var layers = comp.selectedLayers;
+    if (!layers || !layers.length) { throw new Error("Select layers to stagger."); }
+    var times = args.startTimes || [];
+    var base = args.alignPlayhead ? comp.time : null;
+    var shifted = 0;
+    for (var i = 0; i < layers.length; i++) {
+      var ly = layers[i];
+      if (ly.locked) { continue; }
+      var targetIn = i < times.length ? Number(times[i]) : comp.time;
+      if (base !== null) { targetIn = base + targetIn; }
+      ly.startTime = ly.startTime + (targetIn - ly.inPoint);
+      shifted++;
+    }
+    return { shifted: shifted };
+  });
+}
+
 module.exports = {
   mfPing: mfPing,
   mfGetSelection: mfGetSelection,
@@ -468,5 +1103,18 @@ module.exports = {
   mfRemoveSpring: mfRemoveSpring,
   mfBakeSpring: mfBakeSpring,
   mfApplyEase: mfApplyEase,
+  mfApplySaasPreset: mfApplySaasPreset,
+  mfImportSaasAep: mfImportSaasAep,
+  mfApplyBrandKitAll: mfApplyBrandKitAll,
+  mfExportSelectedAep: mfExportSelectedAep,
+  mfApplyExpression: mfApplyExpression,
+  mfRemoveExpression: mfRemoveExpression,
+  mfAnalyzeProjectColors: mfAnalyzeProjectColors,
+  mfComposerApply: mfComposerApply,
+  mfComposerRemove: mfComposerRemove,
+  mfMoveAnchorPoint: mfMoveAnchorPoint,
+  mfShiftLayers: mfShiftLayers,
+  mfRemoveSaasLayer: mfRemoveSaasLayer,
+  mfBuildAeProject: mfBuildAeProject,
   _VERSION: MF_HOST_VERSION
 };

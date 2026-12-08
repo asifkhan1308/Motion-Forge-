@@ -8,6 +8,10 @@
       return "spring · " + MF.ui.round(p.params.duration, 2) + " s · bounce " + MF.ui.round(p.params.bounce, 2) +
         (p.params.velocity ? " · speed " + MF.ui.round(p.params.velocity, 1) : "");
     }
+    if (p.kind === "saas") {
+      var st = p.params.settings || {};
+      return "saas · " + p.params.presetId + (st.duration ? " · " + MF.ui.round(st.duration, 2) + " s" : "");
+    }
     return "curve · " + p.params.curve.map(function (v) { return MF.ui.round(v, 2); }).join(", ");
   }
 
@@ -16,9 +20,10 @@
     var builtIn = el("ul", { class: "lib-list" });
 
     function item(p, user) {
+      var dest = p.kind === "spring" ? "springs" : (p.kind === "saas" ? "saas" : "curves");
       return el("li", { class: "lib-item" }, [
         el("div", { class: "meta" }, [el("div", { class: "name", text: p.name }), el("div", { class: "sub", text: describe(p) })]),
-        el("button", { class: "btn", type: "button", onclick: function () { ctx.goto(p.kind === "spring" ? "springs" : "curves", p); } }, ["Use"]),
+        el("button", { class: "btn", type: "button", onclick: function () { ctx.goto(dest, p); } }, ["Use"]),
         user ? el("button", { class: "btn", type: "button", "aria-label": "Delete " + p.name, onclick: function () {
           MF.store.remove(p.id); MF.ui.toast("Deleted “" + p.name + "”.", "ok");
         } }, ["Delete"]) : null

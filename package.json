@@ -4,6 +4,8 @@
   "private": true,
   "description": "MotionForge for After Effects",
   "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
     "test": "node --test test/*.test.js",
     "build": "node scripts/build.js",
     "release": "npm test && npm run build"
@@ -13,5 +15,8 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
   }
 }

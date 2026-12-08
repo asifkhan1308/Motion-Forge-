@@ -67,8 +67,11 @@
         if (!inRange(c[0], RANGES.curve.x) || !inRange(c[2], RANGES.curve.x)) { errors.push("curve x values must be 0-1."); }
         if (!inRange(c[1], RANGES.curve.y) || !inRange(c[3], RANGES.curve.y)) { errors.push("curve y values must be -2 to 3."); }
       }
+    } else if (p.kind === "saas") {
+      var sp = p.params || {};
+      if (typeof sp.presetId !== "string" || !sp.presetId.trim()) { errors.push("saas preset requires presetId."); }
     } else {
-      errors.push("kind must be spring or curve.");
+      errors.push("kind must be spring, curve or saas.");
     }
     return { ok: errors.length === 0, errors: errors };
   }
