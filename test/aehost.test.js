@@ -180,16 +180,20 @@ test("aehost: missing targets fail with a plain-language reason", () => {
   assert.equal(r.error, "Select keyframed properties to spring.");
 });
 
-/* The UXP port must not drift from the CEP host script: compare the write functions line by line. */
+/* The UXP port must not drift from the CEP host script: compare the spring and curve functions line by line. */
+const PARITY = ["mfLabel", "mfSliderNames", "mfNear", "mfSettleEps", "mfApplySpring", "mfRemoveSpring", "mfBakeSpring", "mfEase", "mfApplyEase"];
 test("aehost.js and hostscript.jsx carry the same spring and curve logic", () => {
   const read = (f) => fs.readFileSync(path.join(__dirname, "../host", f), "utf8");
-  const norm = (src) => src.slice(src.indexOf("function mfLabel"))
+  const fn = (src, name) => {
+    const start = src.indexOf("\nfunction " + name + "(");
+    assert.ok(start >= 0, name + " is missing");
+    return src.slice(start, src.indexOf("\n}\n", start) + 2);
+  };
+  const norm = (src) => PARITY.map((n) => fn(src, n)).join("\n")
     .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/module\.exports[\s\S]*$/, "")
     .split("\n").map((l) => l.trim())
     .filter((l) => l && !/^var args;$|mfArgs\(encoded\)|mfAssertHost\(\)/.test(l))
-    .map((l) => l.replace(/\(encoded\)/g, "(args)").replace(/!args \|\| /g, "").replace(/\bAE\./g, "")
-      .replace(/\s*\/\*.*\*\/\s*$/, ""))
+    .map((l) => l.replace(/\(encoded\)/g, "(args)").replace(/!args \|\| /g, "").replace(/\bAE\./g, ""))
     .map((l) => (/^var (baked|i, t, layer|times)/.test(l) ? "" : l)) // bake declares the same vars in a different order
     .filter(Boolean);
   assert.deepEqual(norm(read("aehost.js")), norm(read("hostscript.jsx")));
