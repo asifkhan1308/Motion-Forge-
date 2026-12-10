@@ -9,7 +9,6 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
 const path = require("node:path");
-const fs = require("node:fs");
 const rig = require("../core/rig.js");
 const spring = require("../core/spring.js");
 
@@ -178,23 +177,4 @@ test("aehost: missing targets fail with a plain-language reason", () => {
   const r = aehost.mfApplySpring({ targets: [] });
   assert.equal(r.ok, false);
   assert.equal(r.error, "Select keyframed properties to spring.");
-});
-
-/* The UXP port must not drift from the CEP host script: compare the spring and curve functions line by line. */
-const PARITY = ["mfLabel", "mfSliderNames", "mfNear", "mfSettleEps", "mfApplySpring", "mfRemoveSpring", "mfBakeSpring", "mfEase", "mfApplyEase"];
-test("aehost.js and hostscript.jsx carry the same spring and curve logic", () => {
-  const read = (f) => fs.readFileSync(path.join(__dirname, "../host", f), "utf8");
-  const fn = (src, name) => {
-    const start = src.indexOf("\nfunction " + name + "(");
-    assert.ok(start >= 0, name + " is missing");
-    return src.slice(start, src.indexOf("\n}\n", start) + 2);
-  };
-  const norm = (src) => PARITY.map((n) => fn(src, n)).join("\n")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .split("\n").map((l) => l.trim())
-    .filter((l) => l && !/^var args;$|mfArgs\(encoded\)|mfAssertHost\(\)/.test(l))
-    .map((l) => l.replace(/\(encoded\)/g, "(args)").replace(/!args \|\| /g, "").replace(/\bAE\./g, ""))
-    .map((l) => (/^var (baked|i, t, layer|times)/.test(l) ? "" : l)) // bake declares the same vars in a different order
-    .filter(Boolean);
-  assert.deepEqual(norm(read("aehost.js")), norm(read("hostscript.jsx")));
 });

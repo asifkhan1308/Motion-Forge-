@@ -1,31 +1,20 @@
 /*
- * MotionForge host adapter for UXP (After Effects 24+).
+ * GENERATED FILE: do not edit. Edit host/hostscript.jsx, then run
+ * `npm run gen:uxp` (scripts/gen-aehost.js). Tests and the build fail
+ * when this file is out of date.
  *
- * The only code that touches the After Effects project under UXP. The
- * panel's UXP backend requires this module and calls these functions
- * with a plain args object; each returns a plain envelope:
- *
- *   { ok: true,  data: { ... } }
- *   { ok: false, error: "plain-language reason" }
- *
- * This file is a line-for-line port of host/hostscript.jsx with three
- * mechanical differences:
- *   - No MFJSON block: UXP's native JSON is used directly.
- *   - No URI/JSON string transit: args arrive as plain objects, and
- *     envelopes are plain objects returned from the function.
- *   - module.exports lists every RPC function for the UXP backend.
+ * MotionForge host adapter for the UXP runtime (After Effects 2026+).
+ * The same functions as hostscript.jsx, called directly by
+ * panel/js/backends/uxp.js instead of through CSInterface.evalScript:
+ *   - arguments arrive as plain objects, not URI-encoded JSON strings
+ *   - results are returned as { ok, data } / { ok: false, error } objects
+ *   - native JSON replaces the ES3 MFJSON shim
+ *   - module.exports lists every RPC function for the UXP backend
  *
  * Everything that reaches the AE scripting DOM (app, CompItem, Property,
  * KeyframeEase, ...) is funnelled through the `AE` bindings resolved
  * once at the top. If your AE/UXP build names them differently, adjust
- * `resolveAE()` and nothing else needs to change.
- *
- * Rules every write follows (unchanged from hostscript.jsx):
- *   - one undo group per call, closed in a finally block
- *   - each target is handled in its own try/catch: one bad property is
- *     reported as skipped and the rest still apply
- *   - locked layers are skipped with a reason, never unlocked
- *   - only properties and effects MotionForge created are changed
+ * them in scripts/gen-aehost.js and nothing else needs to change.
  */
 "use strict";
 
@@ -33,8 +22,8 @@
 /*
  * UXP for After Effects exposes the scripting DOM through the
  * "aftereffects" module and/or as script globals, depending on the
- * build. Try the module first, fall back to globals. If both miss,
- * every call fails with a clear reason naming which binding is missing.
+ * build. Try the module first, fall back to globals. If the core
+ * bindings miss, every call fails with a reason naming what is missing.
  */
 var AE = (function () {
   var m = null;
@@ -44,6 +33,7 @@ var AE = (function () {
   return {
     app: pick("app"),
     CompItem: pick("CompItem"),
+    FolderItem: pick("FolderItem"),
     TextLayer: pick("TextLayer"),
     ShapeLayer: pick("ShapeLayer"),
     CameraLayer: pick("CameraLayer"),
@@ -52,7 +42,11 @@ var AE = (function () {
     KeyframeEase: pick("KeyframeEase"),
     PropertyType: pick("PropertyType"),
     PropertyValueType: pick("PropertyValueType"),
-    KeyframeInterpolationType: pick("KeyframeInterpolationType")
+    KeyframeInterpolationType: pick("KeyframeInterpolationType"),
+    MarkerValue: pick("MarkerValue"),
+    ImportOptions: pick("ImportOptions"),
+    ImportAsType: pick("ImportAsType"),
+    File: pick("File")
   };
 })();
 
@@ -62,6 +56,15 @@ function mfAssertHost() {
   for (var i = 0; i < need.length; i++) { if (!AE[need[i]]) { missing.push(need[i]); } }
   if (missing.length) { throw new Error("After Effects scripting DOM is not reachable (missing: " + missing.join(", ") + "). Check this plugin's UXP manifest permissions."); }
 }
+
+/* ExtendScript's File where it exists; elsewhere a file that is never there, so callers take their fallback. */
+function mfFile(p) { return AE.File ? new AE.File(p) : { exists: false, fsName: String(p) }; }
+
+/* instanceof against an After Effects class that this UXP build may not expose. */
+function mfIs(x, name) { var C = AE[name]; return typeof C === "function" && x instanceof C; }
+
+function mfOk(data) { return { ok: true, data: data === undefined ? {} : data }; }
+function mfFail(msg) { return { ok: false, error: String(msg) }; }
 
 var MF_HOST_VERSION = "0.2.1";
 var MF_RIG_PREFIX = "// MotionForge spring rig";
@@ -73,19 +76,23 @@ var MF_MAX_BAKE_SETTLE = 30; /* seconds a bake may run past its tail waiting for
 
 /* ---------- Utilities ---------- */
 
+/* Duck-typed: arrays handed over by After Effects may not pass instanceof Array. */
 function mfIsArray(v) {
-  return Array.isArray(v) || (v !== null && typeof v === "object" && typeof v.length === "number" && typeof v.splice === "function");
+  return v !== null && typeof v === "object" && typeof v.length === "number" && typeof v.splice === "function";
 }
 
 function mfIndexOf(list, item) {
-  for (var i = 0; i < list.length; i++) { if (list[i] === item) { return i; } }
+  var i;
+  for (i = 0; i < list.length; i++) { if (list[i] === item) { return i; } }
   return -1;
 }
 
-function mfOk(data) { return { ok: true, data: data === undefined ? {} : data }; }
-function mfFail(msg) { return { ok: false, error: String(msg) }; }
 function mfErr(e) { return (e && e.message) ? e.message : String(e); }
 
+/*
+ * Runs fn(comp) inside one undo group that is always closed.
+ * fn returns the data object for the success envelope.
+ */
 function mfWithUndo(label, fn) {
   var comp = mfActiveComp(), data;
   if (!comp) { return mfFail("Open a composition first."); }
@@ -103,24 +110,25 @@ function mfWithUndo(label, fn) {
 /* ---------- Project access ---------- */
 
 function mfActiveComp() {
-  var item = AE.app && AE.app.project ? AE.app.project.activeItem : null;
-  return (item && item instanceof AE.CompItem) ? item : null;
+  var item = AE.app.project ? AE.app.project.activeItem : null;
+  return (item && mfIs(item, "CompItem")) ? item : null;
 }
 
 function mfLayerType(layer) {
-  if (AE.TextLayer && layer instanceof AE.TextLayer) { return "text"; }
-  if (AE.ShapeLayer && layer instanceof AE.ShapeLayer) { return "shape"; }
-  if (AE.CameraLayer && layer instanceof AE.CameraLayer) { return "camera"; }
-  if (AE.LightLayer && layer instanceof AE.LightLayer) { return "light"; }
+  if (mfIs(layer, "TextLayer")) { return "text"; }
+  if (mfIs(layer, "ShapeLayer")) { return "shape"; }
+  if (mfIs(layer, "CameraLayer")) { return "camera"; }
+  if (mfIs(layer, "LightLayer")) { return "light"; }
   if (layer.nullLayer) { return "null"; }
   if (layer.adjustmentLayer) { return "adjustment"; }
-  if (layer.source instanceof AE.CompItem) { return "precomp"; }
-  if (layer.source && AE.SolidSource && layer.source.mainSource instanceof AE.SolidSource) { return "solid"; }
+  if (mfIs(layer.source, "CompItem")) { return "precomp"; }
+  if (layer.source && mfIs(layer.source.mainSource, "SolidSource")) { return "solid"; }
   if (layer.hasVideo === false && layer.hasAudio) { return "audio"; }
   if (layer.source && layer.source.mainSource && layer.source.mainSource.isStill) { return "image"; }
   return "footage";
 }
 
+/* Property indices from the layer down, so the panel can name a property in a later call. */
 function mfPropPath(prop) {
   var path = [], p = prop;
   while (p && p.parentProperty) {
@@ -131,22 +139,30 @@ function mfPropPath(prop) {
 }
 
 function mfResolve(comp, layerIndex, path) {
+  var p, i;
   if (layerIndex < 1 || layerIndex > comp.numLayers) { return null; }
-  var p = comp.layer(layerIndex);
-  for (var i = 0; i < path.length && p; i++) { p = p.property(path[i]); }
+  p = comp.layer(layerIndex);
+  for (i = 0; i < path.length && p; i++) { p = p.property(path[i]); }
   return p || null;
 }
 
 function mfValueOut(v) {
-  if (mfIsArray(v)) { var r = []; for (var i = 0; i < v.length; i++) { r.push(v[i]); } return r; }
+  var r, i;
+  if (mfIsArray(v)) {
+    r = [];
+    for (i = 0; i < v.length; i++) { r.push(v[i]); }
+    return r;
+  }
   return typeof v === "number" ? v : null;
 }
 
 function mfIsAnimatable(p) {
   if (!p || p.propertyType !== AE.PropertyType.PROPERTY || !p.canVaryOverTime) { return false; }
-  var t = p.propertyValueType, V = AE.PropertyValueType;
-  return t !== V.NO_VALUE && t !== V.CUSTOM_VALUE && t !== V.MARKER &&
-         t !== V.LAYER_INDEX && t !== V.MASK_INDEX && t !== V.SHAPE && t !== V.TEXT_DOCUMENT;
+  var t = p.propertyValueType;
+  return t !== AE.PropertyValueType.NO_VALUE && t !== AE.PropertyValueType.CUSTOM_VALUE &&
+    t !== AE.PropertyValueType.MARKER && t !== AE.PropertyValueType.LAYER_INDEX &&
+    t !== AE.PropertyValueType.MASK_INDEX && t !== AE.PropertyValueType.SHAPE &&
+    t !== AE.PropertyValueType.TEXT_DOCUMENT;
 }
 
 function mfIsRig(p) {
@@ -155,9 +171,10 @@ function mfIsRig(p) {
   } catch (e) { return false; }
 }
 
+/* A v2 rig names its own sliders on its second line; v1 rigs used one shared set per layer. */
 function mfRigSliders(p, legacyNames) {
-  var lines = p.expression.split("\n");
-  for (var i = 0; i < lines.length && i < 4; i++) {
+  var lines = p.expression.split("\n"), i;
+  for (i = 0; i < lines.length && i < 4; i++) {
     if (lines[i].indexOf(MF_SLIDERS_TAG) === 0) {
       try { return JSON.parse(lines[i].substr(MF_SLIDERS_TAG.length)); } catch (e) { return []; }
     }
@@ -166,23 +183,27 @@ function mfRigSliders(p, legacyNames) {
 }
 
 function mfInterpName(t) {
-  var K = AE.KeyframeInterpolationType;
-  if (t === K.HOLD) { return "hold"; }
-  if (t === K.LINEAR) { return "linear"; }
+  if (t === AE.KeyframeInterpolationType.HOLD) { return "hold"; }
+  if (t === AE.KeyframeInterpolationType.LINEAR) { return "linear"; }
   return "bezier";
 }
 
 function mfEaseOut(list) {
-  var out = [];
-  for (var i = 0; i < list.length; i++) { out.push({ speed: list[i].speed, influence: list[i].influence }); }
+  var out = [], i;
+  for (i = 0; i < list.length; i++) { out.push({ speed: list[i].speed, influence: list[i].influence }); }
   return out;
 }
 
+/*
+ * The properties a selection really means. A Position with separated
+ * dimensions keeps its keyframes on X/Y(/Z) Position, so it is replaced by
+ * those followers.
+ */
 function mfExpand(p, layer) {
-  var out = [];
+  var out = [], d, dims;
   if (p.dimensionsSeparated === true && typeof p.getSeparationFollower === "function") {
-    var dims = layer.threeDLayer ? 3 : 2;
-    for (var d = 0; d < dims; d++) { out.push(p.getSeparationFollower(d)); }
+    dims = layer.threeDLayer ? 3 : 2;
+    for (d = 0; d < dims; d++) { out.push(p.getSeparationFollower(d)); }
     return out;
   }
   return [p];
@@ -191,16 +212,21 @@ function mfExpand(p, layer) {
 /* ---------- Read ---------- */
 
 function mfPing() {
-  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  try { mfAssertHost(); } catch (eHost) { return mfFail(mfErr(eHost)); }
   return mfOk({ version: MF_HOST_VERSION, appVersion: String(AE.app.version) });
 }
 
+/*
+ * Selection summary for the panel. To keep polling light, only selected
+ * keyframes are listed (capped at MF_MAX_KEYS_REPORTED per property);
+ * numKeys gives the full count.
+ */
 function mfGetSelection() {
+  try { mfAssertHost(); } catch (eHost) { return mfFail(mfErr(eHost)); }
   try {
-    mfAssertHost();
-    var comp = mfActiveComp();
+    var comp = mfActiveComp(), i, j, m, layer, props, expanded, p, keys, sel, seen = {}, id;
     if (!comp) { return mfOk({ comp: null, layers: [], props: [] }); }
-    var layers = [], out = [], seen = {}, i, j, m, layer, props, expanded, p, keys, sel, id;
+    var layers = [], out = [];
     for (i = 0; i < comp.selectedLayers.length; i++) {
       layer = comp.selectedLayers[i];
       layers.push({ index: layer.index, name: layer.name, type: mfLayerType(layer), locked: layer.locked });
@@ -260,6 +286,7 @@ function mfGetSelection() {
 
 /* ---------- Spring rig ---------- */
 
+/* Finds or creates a Slider Control by name; refuses to touch a different effect with that name. */
 function mfEnsureSlider(layer, name, value) {
   var fx = layer.property("ADBE Effect Parade"), eff = fx.property(name), slider;
   if (eff && eff.matchName !== MF_SLIDER_MATCH) {
@@ -275,20 +302,22 @@ function mfEnsureSlider(layer, name, value) {
 }
 
 function mfRemoveSliders(layer, names) {
-  var fx = layer.property("ADBE Effect Parade"), eff;
-  for (var i = 0; i < names.length; i++) {
+  var fx = layer.property("ADBE Effect Parade"), i, eff;
+  for (i = 0; i < names.length; i++) {
     eff = fx.property(names[i]);
     if (eff && eff.matchName === MF_SLIDER_MATCH) { eff.remove(); }
   }
 }
 
+/* True if any rig left on the layer still reads one of these slider names. */
 function mfSlidersInUse(group, names, legacy) {
-  for (var i = 1; i <= group.numProperties; i++) {
-    var p = group.property(i);
+  var i, j, p, used;
+  for (i = 1; i <= group.numProperties; i++) {
+    p = group.property(i);
     if (p.propertyType === AE.PropertyType.PROPERTY) {
       if (mfIsRig(p)) {
-        var used = mfRigSliders(p, legacy);
-        for (var j = 0; j < names.length; j++) { if (mfIndexOf(used, names[j]) >= 0) { return true; } }
+        used = mfRigSliders(p, legacy);
+        for (j = 0; j < names.length; j++) { if (mfIndexOf(used, names[j]) >= 0) { return true; } }
       }
     } else if (p.numProperties > 0 && mfSlidersInUse(p, names, legacy)) {
       return true;
@@ -298,8 +327,8 @@ function mfSlidersInUse(group, names, legacy) {
 }
 
 function mfCleanupSliders(layer, names, legacy) {
-  var unused = [];
-  for (var i = 0; i < names.length; i++) {
+  var unused = [], i;
+  for (i = 0; i < names.length; i++) {
     if (!mfSlidersInUse(layer, [names[i]], legacy)) { unused.push(names[i]); }
   }
   mfRemoveSliders(layer, unused);
@@ -333,9 +362,18 @@ function mfSettleEps(p, target) {
   return Math.max(range * 5e-4, 1e-4);
 }
 
+/*
+ * args: { targets: [{ layerIndex, path, expression,
+ *                     sliders: [{ name, value }] }],
+ *         replaceExpressions: bool }
+ * Each target carries its own expression and slider names, so springs on
+ * different properties of one layer stay independent.
+ */
 function mfApplySpring(args) {
+  
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
-  if (!args || !args.targets || !args.targets.length) { return mfFail("Select keyframed properties to spring."); }
+  args = args || {};
+  if (!args.targets || !args.targets.length) { return mfFail("Select keyframed properties to spring."); }
   return mfWithUndo("Apply Spring", function (comp) {
     var applied = 0, skipped = [], i, j, t, layer, p, prev, oldNames;
     for (i = 0; i < args.targets.length; i++) {
@@ -356,7 +394,8 @@ function mfApplySpring(args) {
         for (j = 0; j < t.sliders.length; j++) { mfEnsureSlider(layer, t.sliders[j].name, t.sliders[j].value); }
         p.expression = t.expression;
         p.expressionEnabled = true;
-        p.valueAtTime(comp.time, false);          /* force evaluation so expressionError is filled */
+        /* After Effects evaluates lazily: sample once so expressionError is filled in. */
+        p.valueAtTime(comp.time, false);
         if (p.expressionError) {
           var why = p.expressionError;
           /* Put back what was there and drop sliders nothing reads. */
@@ -376,9 +415,12 @@ function mfApplySpring(args) {
   });
 }
 
+/* Removes rigs; deletes each rig's sliders once nothing on the layer still reads them. */
 function mfRemoveSpring(args) {
+  
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
-  if (!args || !args.targets || !args.targets.length) { return mfFail("Select properties with a MotionForge spring."); }
+  args = args || {};
+  if (!args.targets || !args.targets.length) { return mfFail("Select properties with a MotionForge spring."); }
   return mfWithUndo("Remove Spring", function (comp) {
     var removed = 0, skipped = [], i, t, layer, p, names;
     for (i = 0; i < args.targets.length; i++) {
@@ -400,12 +442,18 @@ function mfRemoveSpring(args) {
   });
 }
 
+/*
+ * Samples a rigged property once per frame into keyframes, removes the rig
+ * and its unused sliders. args: { targets, tail (seconds after last key), legacyNames }
+ */
 function mfBakeSpring(args) {
+  
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
-  if (!args || !args.targets || !args.targets.length) { return mfFail("Select properties with a MotionForge spring."); }
+  args = args || {};
+  if (!args.targets || !args.targets.length) { return mfFail("Select properties with a MotionForge spring."); }
   return mfWithUndo("Bake Spring", function (comp) {
-    var baked = 0, skipped = [], dt = comp.frameDuration;
-    var i, t, layer, p, names, first, last, frames, n, f, times, vals, k, target, eps, limit;
+    var baked = 0, skipped = [], dt = comp.frameDuration, i, t, layer, p, names, first, last, frames, n, f, k;
+    var times, vals, target, eps, limit;
     for (i = 0; i < args.targets.length; i++) {
       t = args.targets[i];
       p = mfResolve(comp, t.layerIndex, t.path);
@@ -416,6 +464,7 @@ function mfBakeSpring(args) {
         if (p.numKeys < 2) { skipped.push({ name: mfLabel(layer, p), reason: "needs at least two keyframes" }); continue; }
         first = p.keyTime(1);
         last = p.keyTime(p.numKeys) + Math.max(0, Number(args.tail) || 2);
+        /* Integer frame count from the first key, so samples never drift off the frame grid. */
         frames = Math.ceil((last - first) / dt - 1e-9);
         if (!(frames >= 1)) { skipped.push({ name: mfLabel(layer, p), reason: "nothing to bake" }); continue; }
         if (frames > MF_MAX_BAKE_FRAMES) { skipped.push({ name: mfLabel(layer, p), reason: "more than " + MF_MAX_BAKE_FRAMES + " frames to bake" }); continue; }
@@ -465,9 +514,16 @@ function mfEase(list) {
   return out;
 }
 
+/*
+ * args: { targets: [{ layerIndex, path, keys: [{ index, inEase?, outEase? }] }] }
+ * Only the sides supplied change: their interpolation becomes Bezier and
+ * their ease is written. The other side keeps its type and ease.
+ */
 function mfApplyEase(args) {
+  
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
-  if (!args || !args.targets || !args.targets.length) { return mfFail("Select two or more neighbouring keyframes."); }
+  args = args || {};
+  if (!args.targets || !args.targets.length) { return mfFail("Select two or more neighbouring keyframes."); }
   return mfWithUndo("Apply Curve", function (comp) {
     var changed = 0, skipped = [], i, j, t, layer, p, k, inE, outE, inT, outT, need;
     for (i = 0; i < args.targets.length; i++) {
@@ -508,45 +564,52 @@ function mfApplyEase(args) {
 /* ---------- SaaS Animation Library ---------- */
 
 function mfSaasWriteKeys(prop, t0, t1, v0, v1, outEase, inEase) {
+  var k1, k2, need, oe, ie;
   if (!prop || !prop.canVaryOverTime) { return; }
   prop.setValueAtTime(t0, v0);
   prop.setValueAtTime(t1, v1);
-  var k1 = prop.nearestKeyIndex(t0);
-  var k2 = prop.nearestKeyIndex(t1);
+  k1 = prop.nearestKeyIndex(t0);
+  k2 = prop.nearestKeyIndex(t1);
   try {
-    var need = prop.keyInTemporalEase(k1).length;
+    need = prop.keyInTemporalEase(k1).length;
     if (outEase && outEase.length === need) {
+      oe = mfEase(outEase);
       prop.setInterpolationTypeAtKey(k1, AE.KeyframeInterpolationType.BEZIER, AE.KeyframeInterpolationType.BEZIER);
-      prop.setTemporalEaseAtKey(k1, prop.keyInTemporalEase(k1), mfEase(outEase));
+      prop.setTemporalEaseAtKey(k1, prop.keyInTemporalEase(k1), oe);
     }
     if (inEase && inEase.length === need) {
+      ie = mfEase(inEase);
       prop.setInterpolationTypeAtKey(k2, AE.KeyframeInterpolationType.BEZIER, AE.KeyframeInterpolationType.BEZIER);
-      prop.setTemporalEaseAtKey(k2, mfEase(inEase), prop.keyOutTemporalEase(k2));
+      prop.setTemporalEaseAtKey(k2, ie, prop.keyOutTemporalEase(k2));
     }
-  } catch (e) { /* keep linear keys if AE rejects ease */ }
+  } catch (e) { /* keep linear keys if AE rejects ease on this property */ }
 }
 
 function mfSaasApplyTracks(layer, args) {
   var xform = layer.property("ADBE Transform Group");
   var tracks = args.tracks || [];
+  var i, tr, posProp, basePos, v0, v1, fx, blurEff, blurProp;
   if (args.threeD) { try { layer.threeDLayer = true; } catch (e3) {} }
   if (args.motionBlur) { try { layer.motionBlur = true; } catch (emb) {} }
-  for (var i = 0; i < tracks.length; i++) {
-    var tr = tracks[i];
+
+  for (i = 0; i < tracks.length; i++) {
+    tr = tracks[i];
     if (tr.prop === "opacity") {
       mfSaasWriteKeys(xform.property("ADBE Opacity"), tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
     } else if (tr.prop === "scale") {
-      var v0 = !layer.threeDLayer && tr.from.length > 2 ? [tr.from[0], tr.from[1]] : tr.from;
-      var v1 = !layer.threeDLayer && tr.to.length > 2 ? [tr.to[0], tr.to[1]] : tr.to;
+      v0 = tr.from;
+      v1 = tr.to;
+      if (!layer.threeDLayer && v0.length > 2) { v0 = [v0[0], v0[1]]; }
+      if (!layer.threeDLayer && v1.length > 2) { v1 = [v1[0], v1[1]]; }
       mfSaasWriteKeys(xform.property("ADBE Scale"), tr.t0, tr.t1, v0, v1, tr.outEase, tr.inEase);
     } else if (tr.prop === "positionOffset") {
-      var posProp = xform.property("ADBE Position");
+      posProp = xform.property("ADBE Position");
       if (posProp) {
-        var basePos = posProp.valueAtTime(tr.t0, false);
-        var p0 = [basePos[0] + tr.from[0], basePos[1] + tr.from[1]];
-        var p1 = [basePos[0] + tr.to[0], basePos[1] + tr.to[1]];
-        if (basePos.length > 2) { p0.push(basePos[2]); p1.push(basePos[2]); }
-        mfSaasWriteKeys(posProp, tr.t0, tr.t1, p0, p1, tr.outEase, tr.inEase);
+        basePos = posProp.valueAtTime(tr.t0, false);
+        v0 = [basePos[0] + tr.from[0], basePos[1] + tr.from[1]];
+        v1 = [basePos[0] + tr.to[0], basePos[1] + tr.to[1]];
+        if (basePos.length > 2) { v0.push(basePos[2]); v1.push(basePos[2]); }
+        mfSaasWriteKeys(posProp, tr.t0, tr.t1, v0, v1, tr.outEase, tr.inEase);
       }
     } else if (tr.prop === "rotateX" && layer.threeDLayer) {
       mfSaasWriteKeys(xform.property("ADBE Rotate X"), tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
@@ -555,41 +618,47 @@ function mfSaasApplyTracks(layer, args) {
     } else if (tr.prop === "rotateZ") {
       mfSaasWriteKeys(xform.property("ADBE Rotate Z"), tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
     } else if (tr.prop === "blur") {
-      var fx = layer.property("ADBE Effect Parade");
+      fx = layer.property("ADBE Effect Parade");
       if (fx && fx.canAddProperty("ADBE Gaussian Blur 2")) {
-        var blurEff = fx.property("MF SaaS Blur") || fx.addProperty("ADBE Gaussian Blur 2");
+        blurEff = fx.property("MF SaaS Blur") || fx.addProperty("ADBE Gaussian Blur 2");
         blurEff.name = "MF SaaS Blur";
-        mfSaasWriteKeys(blurEff.property(1), tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
+        blurProp = blurEff.property(1);
+        mfSaasWriteKeys(blurProp, tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
       }
     }
   }
 }
 
 function mfSaasCreateComponent(comp, args) {
+  var layer, contents, grp, rect, fill, stroke, fx, sh;
   var dims = args.dimensions || [720, 420];
   var cols = args.colors || {};
-  var layer;
   if (args.layerKind === "text") {
     layer = comp.layers.addText(String(args.headline || args.presetName || "MotionForge"));
   } else {
     layer = comp.layers.addShape();
-    var contents = layer.property("ADBE Root Vectors Group");
+    contents = layer.property("ADBE Root Vectors Group");
     if (contents && contents.canAddProperty("ADBE Vector Group")) {
-      var grp = contents.addProperty("ADBE Vector Group");
+      grp = contents.addProperty("ADBE Vector Group");
       grp.name = "SaaS Surface";
-      var rect = grp.property("ADBE Vectors Group").addProperty("ADBE Vector Shape - Rect");
+      rect = grp.property("ADBE Vectors Group").addProperty("ADBE Vector Shape - Rect");
       rect.property("ADBE Vector Rect Size").setValue([dims[0], dims[1]]);
       rect.property("ADBE Vector Rect Roundness").setValue(Number(args.borderRadius) || 14);
-      var fill = grp.property("ADBE Vectors Group").addProperty("ADBE Vector Graphic - Fill");
+      fill = grp.property("ADBE Vectors Group").addProperty("ADBE Vector Graphic - Fill");
       if (cols.surface) { fill.property("ADBE Vector Fill Color").setValue(cols.surface); }
-      var stroke = grp.property("ADBE Vectors Group").addProperty("ADBE Vector Graphic - Stroke");
+      stroke = grp.property("ADBE Vectors Group").addProperty("ADBE Vector Graphic - Stroke");
       if (cols.primary) { stroke.property("ADBE Vector Stroke Color").setValue(cols.primary); }
       stroke.property("ADBE Vector Stroke Width").setValue(Number(args.borderWidth) || 1.5);
     }
-    var fx = layer.property("ADBE Effect Parade");
+    fx = layer.property("ADBE Effect Parade");
     if (fx && args.shadowSoftness > 0 && fx.canAddProperty("ADBE Drop Shadow")) {
-      var sh = fx.addProperty("ADBE Drop Shadow");
+      sh = fx.addProperty("ADBE Drop Shadow");
       sh.name = "MF SaaS Shadow";
+      try {
+        sh.property("ADBE Drop Shadow-0002").setValue(90);
+        sh.property("ADBE Drop Shadow-0004").setValue(18);
+        sh.property("ADBE Drop Shadow-0005").setValue(Number(args.shadowSoftness) || 24);
+      } catch (esh) {}
     }
   }
   layer.name = "MF · " + (args.presetName || "SaaS Element");
@@ -599,20 +668,25 @@ function mfSaasCreateComponent(comp, args) {
   return layer;
 }
 
+/*
+ * Applies a SaaS preset as a standalone component or attaches it as a modifier
+ * to the selected/targeted layer(s), inside a single atomic After Effects undo group.
+ */
 function mfApplySaasPreset(args) {
+  
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   return mfWithUndo("SaaS " + (args.presetName || "Preset"), function (comp) {
-    var created = [], applied = 0, skipped = [], targets = [];
+    var created = [], applied = 0, skipped = [], i, layer, targets = [];
     if (args.mode === "modifier") {
       if (args.targetLayerIndex >= 1 && args.targetLayerIndex <= comp.numLayers) {
         targets.push(comp.layer(args.targetLayerIndex));
       } else {
-        for (var i = 0; i < comp.selectedLayers.length; i++) { targets.push(comp.selectedLayers[i]); }
+        for (i = 0; i < comp.selectedLayers.length; i++) { targets.push(comp.selectedLayers[i]); }
       }
       if (!targets.length) { throw new Error("Select a layer to apply this modifier."); }
-      for (var j = 0; j < targets.length; j++) {
-        var layer = targets[j];
+      for (i = 0; i < targets.length; i++) {
+        layer = targets[i];
         if (layer.locked) { skipped.push({ name: layer.name, reason: "layer is locked" }); continue; }
         try {
           mfSaasApplyTracks(layer, args);
@@ -624,13 +698,14 @@ function mfApplySaasPreset(args) {
       }
       return { mode: "modifier", applied: applied, skipped: skipped, created: created };
     }
-    var createdLayer = mfSaasCreateComponent(comp, args);
-    created.push({ index: createdLayer.index, name: createdLayer.name });
+    layer = mfSaasCreateComponent(comp, args);
+    created.push({ index: layer.index, name: layer.name });
     return { mode: "component", applied: 1, skipped: skipped, created: created };
   });
 }
 
 function mfRemoveSaasLayer(args) {
+  
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   return mfWithUndo("Remove SaaS Layer", function (comp) {
@@ -643,7 +718,12 @@ function mfRemoveSaasLayer(args) {
   });
 }
 
+/*
+ * Builds a complete After Effects SaaS Kit composition & Master Brand Controls
+ * rig directly inside After Effects, optionally prompting to save as a .aep file.
+ */
 function mfBuildAeProject(args) {
+  var folder, comp, ctrlNull, cFx, ef, bg, items, i, created = [], layer;
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   if (!AE.app.project) { AE.app.newProject(); }
@@ -654,26 +734,55 @@ function mfBuildAeProject(args) {
     var h = Math.max(320, Math.round(Number(args.height) || 1080));
     var fps = Math.max(12, Math.min(120, Number(args.fps) || 30));
     var dur = Math.max(2, Math.min(120, Number(args.duration) || 10));
-    var folder = AE.app.project.items.addFolder("MotionForge SaaS Kit");
-    var comp = AE.app.project.items.addComp(compName, w, h, 1, dur, fps);
+    folder = AE.app.project.items.addFolder("MotionForge SaaS Kit");
+    comp = AE.app.project.items.addComp(compName, w, h, 1, dur, fps);
     comp.parentFolder = folder;
     if (args.bgColor) { comp.bgColor = args.bgColor; }
 
-    var ctrlNull = comp.layers.addNull();
+    ctrlNull = comp.layers.addNull();
     ctrlNull.name = "CONTROLS";
     ctrlNull.guideLayer = true;
-    var bg = comp.layers.addSolid(args.bgColor || [0.043, 0.047, 0.063], "MF · Studio Backdrop", w, h, 1, dur);
+    cFx = ctrlNull.property("ADBE Effect Parade");
+    if (cFx && cFx.canAddProperty("ADBE Color Control")) {
+      ef = cFx.addProperty("ADBE Color Control"); ef.name = "Primary Accent";
+      if (args.primaryRgb) { ef.property(1).setValue(args.primaryRgb); }
+      ef = cFx.addProperty("ADBE Color Control"); ef.name = "Secondary Accent";
+      if (args.secondaryRgb) { ef.property(1).setValue(args.secondaryRgb); }
+      ef = cFx.addProperty("ADBE Color Control"); ef.name = "Surface Dark";
+      if (args.surfaceRgb) { ef.property(1).setValue(args.surfaceRgb); }
+      ef = cFx.addProperty("ADBE Color Control"); ef.name = "Surface Light";
+      if (args.surfaceLightRgb) { ef.property(1).setValue(args.surfaceLightRgb); }
+      ef = cFx.addProperty("ADBE Color Control"); ef.name = "Text Primary";
+      if (args.textRgb) { ef.property(1).setValue(args.textRgb); }
+      ef = cFx.addProperty("ADBE Color Control"); ef.name = "Muted Text";
+      if (args.mutedRgb) { ef.property(1).setValue(args.mutedRgb); }
+    }
+    if (cFx && cFx.canAddProperty("ADBE Slider Control")) {
+      ef = cFx.addProperty("ADBE Slider Control"); ef.name = "Global Corner Radius";
+      ef.property(1).setValue(Number(args.borderRadius) || 14);
+      ef = cFx.addProperty("ADBE Slider Control"); ef.name = "Theme Mode";
+      ef.property(1).setValue(Number(args.themeModeNum) || 1);
+      ef = cFx.addProperty("ADBE Slider Control"); ef.name = "Animation Speed (%)";
+      ef.property(1).setValue(Number(args.speedPct) || 100);
+    }
+
+    bg = comp.layers.addSolid(args.bgColor || [0.043, 0.047, 0.063], "MF · Studio Backdrop", w, h, 1, dur);
     bg.locked = true;
 
-    var items = args.items || [];
-    var created = [];
-    for (var i = 0; i < items.length; i++) {
-      var layer = mfSaasCreateComponent(comp, items[i]);
+    items = args.items || [];
+    for (i = 0; i < items.length; i++) {
+      layer = mfSaasCreateComponent(comp, items[i]);
       try { layer.moveBefore(bg); } catch (emv) {}
       created.push({ index: layer.index, name: layer.name });
     }
     try { ctrlNull.moveToBeginning(); } catch (em2) {}
     try { comp.openInViewer(); } catch (eov) {}
+    if (args.reduceProject) {
+      try { AE.app.project.reduceProject([comp]); } catch (erd) {}
+    }
+    if (args.saveAepDialog) {
+      try { AE.app.project.saveWithDialog(); } catch (esv) {}
+    }
     return mfOk({ built: true, compName: comp.name, width: w, height: h, fps: fps, layers: created.length });
   } catch (e) {
     return mfFail(mfErr(e));
@@ -682,46 +791,158 @@ function mfBuildAeProject(args) {
   }
 }
 
+function mfFindOrCreateFolder(parentFolder, name) {
+  var i, it;
+  for (i = 1; i <= AE.app.project.numItems; i++) {
+    it = AE.app.project.item(i);
+    if (mfIs(it, "FolderItem") && it.name === name && (!parentFolder || it.parentFolder === parentFolder)) {
+      return it;
+    }
+  }
+  var created = AE.app.project.items.addFolder(name);
+  if (parentFolder) { created.parentFolder = parentFolder; }
+  return created;
+}
+
+function mfFindFirstCompInFolder(folder) {
+  var i, it;
+  for (i = 1; i <= folder.numItems; i++) {
+    it = folder.item(i);
+    if (mfIs(it, "CompItem")) { return it; }
+    if (mfIs(it, "FolderItem")) {
+      var nested = mfFindFirstCompInFolder(it);
+      if (nested) { return nested; }
+    }
+  }
+  return null;
+}
+
+/*
+ * Two-Mode Engine: Native .AEP Project Import Mode.
+ * Imports modular templates/<category>/<id>.aep cleanly into _SaaS_Kit_Assets/<TemplateName>,
+ * avoids duplicate imports when reused, drops the master comp at comp.time with scale-to-fit,
+ * and falls back smoothly to procedural component creation if the .aep asset is not on disk.
+ */
 function mfImportSaasAep(args) {
+  
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   return mfWithUndo("SaaS Kit Import " + (args.presetName || "Template"), function (comp) {
-    var createdLayer = mfSaasCreateComponent(comp, args);
+    var rootAssets = mfFindOrCreateFolder(null, "_SaaS_Kit_Assets");
+    var tplFolderName = String(args.presetName || args.presetId || "Template");
+    var existingFolder = null;
+    var i, it, masterComp = null;
+    for (i = 1; i <= AE.app.project.numItems; i++) {
+      it = AE.app.project.item(i);
+      if (mfIs(it, "FolderItem") && it.name === tplFolderName && it.parentFolder === rootAssets) {
+        existingFolder = it;
+        break;
+      }
+    }
+    if (existingFolder) {
+      masterComp = mfFindFirstCompInFolder(existingFolder);
+    }
+    if (!masterComp && args.aepPath) {
+      var aepFile = mfFile(String(args.aepPath));
+      if (aepFile.exists) {
+        var io = new AE.ImportOptions(aepFile);
+        if (io.canImportAs(AE.ImportAsType.PROJECT)) { io.importAs = AE.ImportAsType.PROJECT; }
+        var imported = AE.app.project.importFile(io);
+        if (imported) {
+          imported.name = tplFolderName;
+          imported.parentFolder = rootAssets;
+          if (mfIs(imported, "FolderItem")) {
+            masterComp = mfFindFirstCompInFolder(imported);
+          } else if (mfIs(imported, "CompItem")) {
+            masterComp = imported;
+          }
+        }
+      }
+    }
+    if (masterComp) {
+      var added = comp.layers.add(masterComp);
+      added.startTime = (args.startTime != null) ? Math.max(0, Number(args.startTime)) : comp.time;
+      var scProp = added.property("ADBE Transform Group").property("ADBE Scale");
+      if (scProp && scProp.canSetExpression) {
+        scProp.expression = "var sx = (thisComp.width / Math.max(1, source.width)) * 100;\nvar sy = (thisComp.height / Math.max(1, source.height)) * 100;\nvar s = Math.min(sx, sy);\n[s, s];";
+      }
+      if (args.includeSFX) {
+        try {
+          var m = new AE.MarkerValue("SFX:" + String(args.sfxKind || "click"));
+          added.property("ADBE Marker").setValueAtTime(added.startTime, m);
+        } catch (emk) {}
+      }
+      return {
+        mode: "import-aep",
+        reused: !!existingFolder,
+        applied: 1,
+        created: [{ index: added.index, name: added.name }],
+        skipped: []
+      };
+    }
+    var fallback = mfSaasCreateComponent(comp, args);
     return {
       mode: "procedural-fallback",
       reused: false,
       applied: 1,
-      created: [{ index: createdLayer.index, name: createdLayer.name }],
+      created: [{ index: fallback.index, name: fallback.name }],
       skipped: []
     };
   });
 }
 
+/*
+ * Global Brand Kit Controller: one-click sync across every CONTROLS / MF Brand Controls
+ * null layer in the entire After Effects project inside a single Undo Group.
+ */
 function mfApplyBrandKitAll(args) {
+  var updated = 0, i, j, item, layer, fx, ef;
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   if (!AE.app.project) { return mfFail("Open a project first."); }
   AE.app.beginUndoGroup("SaaS Kit: Apply Brand Kit to All");
   try {
-    var updated = 0;
-    for (var i = 1; i <= AE.app.project.numItems; i++) {
-      var item = AE.app.project.item(i);
-      if (!(item instanceof AE.CompItem)) { continue; }
-      for (var j = 1; j <= item.numLayers; j++) {
-        var layer = item.layer(j);
+    for (i = 1; i <= AE.app.project.numItems; i++) {
+      item = AE.app.project.item(i);
+      if (!(mfIs(item, "CompItem"))) { continue; }
+      for (j = 1; j <= item.numLayers; j++) {
+        layer = item.layer(j);
         if (layer.locked) { continue; }
         if (layer.name !== "CONTROLS" && layer.name !== "MF Brand Controls") { continue; }
-        var fx = layer.property("ADBE Effect Parade");
+        fx = layer.property("ADBE Effect Parade");
         if (!fx) { continue; }
-        var ef;
-        if (args.primaryRgb) { ef = fx.property("Primary Accent") || fx.property("Primary Color"); if (ef) { ef.property(1).setValue(args.primaryRgb); } }
-        if (args.secondaryRgb) { ef = fx.property("Secondary Accent"); if (ef) { ef.property(1).setValue(args.secondaryRgb); } }
-        if (args.surfaceRgb) { ef = fx.property("Surface Dark") || fx.property("Surface Color"); if (ef) { ef.property(1).setValue(args.surfaceRgb); } }
-        if (args.surfaceLightRgb) { ef = fx.property("Surface Light"); if (ef) { ef.property(1).setValue(args.surfaceLightRgb); } }
-        if (args.textRgb) { ef = fx.property("Text Primary") || fx.property("Text Color"); if (ef) { ef.property(1).setValue(args.textRgb); } }
-        if (args.mutedRgb) { ef = fx.property("Muted Text"); if (ef) { ef.property(1).setValue(args.mutedRgb); } }
-        if (args.borderRadius != null) { ef = fx.property("Global Corner Radius") || fx.property("Corner Radius"); if (ef) { ef.property(1).setValue(Number(args.borderRadius)); } }
-        if (args.themeModeNum != null) { ef = fx.property("Theme Mode"); if (ef) { ef.property(1).setValue(Number(args.themeModeNum)); } }
+        if (args.primaryRgb) {
+          ef = fx.property("Primary Accent") || fx.property("Primary Color");
+          if (ef) { ef.property(1).setValue(args.primaryRgb); }
+        }
+        if (args.secondaryRgb) {
+          ef = fx.property("Secondary Accent");
+          if (ef) { ef.property(1).setValue(args.secondaryRgb); }
+        }
+        if (args.surfaceRgb) {
+          ef = fx.property("Surface Dark") || fx.property("Surface Color");
+          if (ef) { ef.property(1).setValue(args.surfaceRgb); }
+        }
+        if (args.surfaceLightRgb) {
+          ef = fx.property("Surface Light");
+          if (ef) { ef.property(1).setValue(args.surfaceLightRgb); }
+        }
+        if (args.textRgb) {
+          ef = fx.property("Text Primary") || fx.property("Text Color");
+          if (ef) { ef.property(1).setValue(args.textRgb); }
+        }
+        if (args.mutedRgb) {
+          ef = fx.property("Muted Text");
+          if (ef) { ef.property(1).setValue(args.mutedRgb); }
+        }
+        if (args.borderRadius != null) {
+          ef = fx.property("Global Corner Radius") || fx.property("Corner Radius");
+          if (ef) { ef.property(1).setValue(Number(args.borderRadius)); }
+        }
+        if (args.themeModeNum != null) {
+          ef = fx.property("Theme Mode");
+          if (ef) { ef.property(1).setValue(Number(args.themeModeNum)); }
+        }
         updated++;
       }
     }
@@ -733,17 +954,21 @@ function mfApplyBrandKitAll(args) {
   }
 }
 
+/*
+ * Export Selected / Pack as standalone .AEP using reduceProject() + saveWithDialog().
+ */
 function mfExportSelectedAep(args) {
+  var comp;
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
-  var comp = mfActiveComp();
+  comp = mfActiveComp();
   if (!comp) { return mfFail("Open a composition to export as .AEP."); }
   AE.app.beginUndoGroup("SaaS Kit: Export Standalone .AEP");
   try {
-    if (args.reduceProject !== false && typeof AE.app.project.reduceProject === "function") {
+    if (args.reduceProject !== false) {
       AE.app.project.reduceProject([comp]);
     }
-    var saved = typeof AE.app.project.saveWithDialog === "function" ? AE.app.project.saveWithDialog() : false;
+    var saved = AE.app.project.saveWithDialog();
     return mfOk({ exported: !!saved, compName: comp.name });
   } catch (e) {
     return mfFail(mfErr(e));
@@ -792,6 +1017,7 @@ function mfCollectExprTargets(comp, targetProp) {
         foundOnLayer = true;
       }
     }
+    /* If the user selected a layer without highlighting a property, default to Position */
     if (!foundOnLayer) {
       xform = layer.property("ADBE Transform Group");
       match = xform ? xform.property("ADBE Position") : null;
@@ -807,12 +1033,14 @@ function mfCollectExprTargets(comp, targetProp) {
 }
 
 function mfApplyExpression(args) {
+  
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
   if (!args || !args.expression) { return mfFail("Expression code is empty."); }
   return mfWithUndo("Apply Expression " + (args.name || ""), function (comp) {
     var targets = mfCollectExprTargets(comp, args.targetProp || "auto");
     if (!targets.length) { throw new Error("Select at least one layer or property first."); }
-    var applied = 0, skipped = [], sliders = args.sliders || [], i, j, item, layer, p;
+    var applied = 0, skipped = [], sliders = args.sliders || [], i, j, item, layer, p, why;
     for (i = 0; i < targets.length; i++) {
       item = targets[i];
       layer = item.layer;
@@ -831,7 +1059,7 @@ function mfApplyExpression(args) {
         p.expressionEnabled = true;
         p.valueAtTime(comp.time, false);
         if (p.expressionError) {
-          var why = p.expressionError;
+          why = p.expressionError;
           p.expression = "";
           skipped.push({ name: mfLabel(layer, p), reason: "expression error: " + why });
           continue;
@@ -846,7 +1074,9 @@ function mfApplyExpression(args) {
 }
 
 function mfRemoveExpression(args) {
+  
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
   return mfWithUndo("Remove Expression", function (comp) {
     var targets = mfCollectExprTargets(comp, (args && args.targetProp) || "auto");
     if (!targets.length) { throw new Error("Select a layer or property first."); }
@@ -869,6 +1099,8 @@ function mfRemoveExpression(args) {
   });
 }
 
+/* ---------- Color Harmony: AE Project Color Analyzer ---------- */
+
 function mfHex2(n) {
   var v = Math.max(0, Math.min(255, Math.round(n)));
   var s = v.toString(16).toUpperCase();
@@ -883,7 +1115,7 @@ function mfAeRgbToHex(rgb) {
 
 function mfScanVectorGroupColors(group, layerName, out, depth) {
   if (!group || depth > 5 || out.length >= 64) { return; }
-  var n = 0, i, prop, mn, hex;
+  var n = 0, i, prop, mn, val, hex;
   try { n = group.numProperties; } catch (e) { return; }
   for (i = 1; i <= n && out.length < 64; i++) {
     prop = group.property(i);
@@ -892,7 +1124,8 @@ function mfScanVectorGroupColors(group, layerName, out, depth) {
     try { mn = prop.matchName || ""; } catch (e2) {}
     if (mn === "ADBE Vector Fill Color" || mn === "ADBE Vector Stroke Color") {
       try {
-        hex = mfAeRgbToHex(prop.value);
+        val = prop.value;
+        hex = mfAeRgbToHex(val);
         if (hex) {
           out.push({
             hex: hex,
@@ -910,8 +1143,8 @@ function mfScanVectorGroupColors(group, layerName, out, depth) {
 }
 
 function mfAnalyzeProjectColors() {
+  try { mfAssertHost(); } catch (eHost) { return mfFail(mfErr(eHost)); }
   try {
-    mfAssertHost();
     var comp = mfActiveComp();
     if (!comp) { return mfFail("Open a composition first to analyze its colors."); }
     var samples = [];
@@ -951,28 +1184,40 @@ function mfAnalyzeProjectColors() {
       } catch (efx) {}
 
       try {
-        if (layer.source && layer.source.mainSource && AE.SolidSource && (layer.source.mainSource instanceof AE.SolidSource)) {
+        if (layer.source && layer.source.mainSource && (mfIs(layer.source.mainSource, "SolidSource"))) {
           hex = mfAeRgbToHex(layer.source.mainSource.color);
           if (hex) {
-            samples.push({ hex: hex, role: "solid", source: "solid", layerName: layer.name, weight: 1.8 });
+            samples.push({
+              hex: hex,
+              role: "solid",
+              source: "solid",
+              layerName: layer.name,
+              weight: 1.8
+            });
           }
         }
       } catch (esol) {}
 
       try {
-        if (AE.TextLayer && (layer instanceof AE.TextLayer)) {
+        if (mfIs(layer, "TextLayer")) {
           td = layer.property("ADBE Text Properties").property("ADBE Text Document").value;
           if (td && td.applyFill && td.fillColor) {
             hex = mfAeRgbToHex(td.fillColor);
             if (hex) {
-              samples.push({ hex: hex, role: "text", source: "text-fill", layerName: layer.name, weight: 1.6 });
+              samples.push({
+                hex: hex,
+                role: "text",
+                source: "text-fill",
+                layerName: layer.name,
+                weight: 1.6
+              });
             }
           }
         }
       } catch (etxt) {}
 
       try {
-        if (AE.ShapeLayer && (layer instanceof AE.ShapeLayer)) {
+        if (mfIs(layer, "ShapeLayer")) {
           vRoot = layer.property("ADBE Root Vectors Group");
           if (vRoot) { mfScanVectorGroupColors(vRoot, layer.name, samples, 0); }
         }
@@ -992,30 +1237,72 @@ function mfAnalyzeProjectColors() {
   }
 }
 
+/* ---------- Composer: Non-Destructive Marker Rig, Anchor Mover & Layer Shifter ---------- */
+
 function mfComposerUpsertMarker(layer, tag, atTime) {
   try {
     var mk = layer.property("ADBE Marker");
-    for (var i = mk.numKeys; i >= 1; i--) {
+    var i;
+    for (i = mk.numKeys; i >= 1; i--) {
       if (mk.keyValue(i).comment === tag) { mk.removeKey(i); }
     }
-    if (AE.MarkerValue) { mk.setValueAtTime(atTime, new AE.MarkerValue(tag)); }
+    mk.setValueAtTime(atTime, new AE.MarkerValue(tag));
   } catch (emk) {}
 }
 
+function mfComposerCreateAccent(comp, args) {
+  var layer = comp.layers.addShape();
+  layer.name = "MF · " + String(args.presetName || "Accent");
+  layer.inPoint = comp.time;
+  var dur = Math.max(0.35, Number(args.settings && args.settings.durationIn) || 0.65);
+  layer.outPoint = Math.min(comp.duration, comp.time + Math.max(2.0, dur * 2.5));
+  var contents = layer.property("ADBE Root Vectors Group");
+  if (contents && contents.canAddProperty("ADBE Vector Group")) {
+    var grp = contents.addProperty("ADBE Vector Group");
+    grp.name = "Composer Accent";
+    var vec = grp.property("ADBE Vectors Group");
+    if (args.kind === "camera") {
+      layer.adjustmentLayer = true;
+      var rect = vec.addProperty("ADBE Vector Shape - Rect");
+      rect.property("ADBE Vector Rect Size").setValue([comp.width, comp.height]);
+      var fx = layer.property("ADBE Effect Parade");
+      if (fx && fx.canAddProperty("ADBE Gaussian Blur 2")) {
+        var b = fx.addProperty("ADBE Gaussian Blur 2");
+        b.name = "MF Composer Cut Blur";
+        b.property(1).setValueAtTime(comp.time, 0);
+        b.property(1).setValueAtTime(comp.time + dur * 0.5, Number(args.settings && args.settings.blur) || 28);
+        b.property(1).setValueAtTime(comp.time + dur, 0);
+      }
+    } else {
+      var ell = vec.addProperty("ADBE Vector Shape - Ellipse");
+      ell.property("ADBE Vector Ellipse Size").setValue([180, 180]);
+      var st = vec.addProperty("ADBE Vector Graphic - Stroke");
+      st.property("ADBE Vector Stroke Color").setValue([0.369, 0.416, 0.824]);
+      st.property("ADBE Vector Stroke Width").setValue(5);
+      var xf = layer.property("ADBE Transform Group");
+      mfSaasWriteKeys(xf.property("ADBE Scale"), comp.time, comp.time + dur, [20, 20], [115, 115], null, null);
+      mfSaasWriteKeys(xf.property("ADBE Opacity"), comp.time + dur * 0.6, comp.time + dur, 100, 0, null, null);
+    }
+  }
+  if (args.settings && args.settings.includeSfx) {
+    mfComposerUpsertMarker(layer, "MF SFX: " + String(args.sfx || "whoosh"), comp.time);
+  }
+  return layer;
+}
+
 function mfComposerApply(args) {
+  
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
-  if (!args.presetId) { return mfFail("Missing Composer preset payload."); }
+  if (!args || !args.presetId) { return mfFail("Missing Composer preset payload."); }
   return mfWithUndo("Composer: " + String(args.presetName || "Preset"), function (comp) {
     if (args.slot === "insert" || args.kind === "accent" || args.kind === "camera") {
-      var layer = comp.layers.addShape();
-      layer.name = "MF · " + String(args.presetName || "Accent");
-      layer.inPoint = comp.time;
-      return { applied: 1, mode: "insert", created: [{ index: layer.index, name: layer.name }], skipped: [] };
+      var created = mfComposerCreateAccent(comp, args);
+      return { applied: 1, mode: "insert", created: [{ index: created.index, name: created.name }], skipped: [] };
     }
     var layers = comp.selectedLayers;
     if (!layers || !layers.length) { throw new Error("Select at least one layer first."); }
-    var applied = 0, skipped = [], cfg = args.settings || {};
+    var applied = 0, skipped = [], i, j, layer, xf, sliders, ex, p, cfg = args.settings || {};
     var durIn = Math.max(0.08, Number(cfg.durationIn) || 0.65);
     var durOut = Math.max(0.08, Number(cfg.durationOut) || 0.65);
     var map = [
@@ -1026,29 +1313,109 @@ function mfComposerApply(args) {
       ["rotateY", "ADBE Rotate Y"],
       ["opacity", "ADBE Opacity"]
     ];
-    for (var i = 0; i < layers.length; i++) {
-      var ly = layers[i];
-      if (ly.locked) { skipped.push({ name: ly.name, reason: "layer is locked" }); continue; }
+    for (i = 0; i < layers.length; i++) {
+      layer = layers[i];
+      if (layer.locked) { skipped.push({ name: layer.name, reason: "layer is locked" }); continue; }
       try {
-        if (args.threeD) { try { ly.threeDLayer = true; } catch (e3) {} }
-        if (cfg.motionBlur) { try { ly.motionBlur = true; } catch (emb) {} }
-        var sliders = args.sliders || [];
-        for (var s = 0; s < sliders.length; s++) { mfEnsureSlider(ly, sliders[s].name, Number(sliders[s].value)); }
-        if (args.kind === "transition" && args.engineMode !== "keyframes") {
-          if (args.slot === "in" || args.slot === "both") { mfComposerUpsertMarker(ly, "MF IN", ly.inPoint + durIn); }
-          if (args.slot === "out" || args.slot === "both") { mfComposerUpsertMarker(ly, "MF OUT", Math.max(ly.inPoint + 0.1, ly.outPoint - durOut)); }
+        if (args.threeD) { try { layer.threeDLayer = true; } catch (e3) {} }
+        if (cfg.motionBlur) { try { layer.motionBlur = true; } catch (emb) {} }
+        sliders = args.sliders || [];
+        for (j = 0; j < sliders.length; j++) {
+          mfEnsureSlider(layer, sliders[j].name, Number(sliders[j].value));
         }
-        var xf = ly.property("ADBE Transform Group");
-        var ex = args.expressions || {};
-        for (var j = 0; j < map.length; j++) {
-          if (ex[map[j][0]]) {
-            var pr = xf.property(map[j][1]);
-            if (pr && pr.canSetExpression) { pr.expression = String(ex[map[j][0]]); pr.expressionEnabled = true; }
+        xf = layer.property("ADBE Transform Group");
+        if (args.engineMode === "keyframes" && args.kind === "transition") {
+          var dir = args.directionVec || { dx: 0, dy: 1 };
+          var dist = Number(cfg.distance) || 0;
+          var ox = dir.dx * dist + (Number(cfg.offsetX) || 0);
+          var oy = dir.dy * dist + (Number(cfg.offsetY) || 0);
+          var oz = Number(cfg.offsetZ) || 0;
+          var doIn = args.slot === "in" || args.slot === "both";
+          var doOut = args.slot === "out" || args.slot === "both";
+          if (ox !== 0 || oy !== 0 || oz !== 0) {
+            var posP = xf.property("ADBE Position");
+            var baseP = posP.valueAtTime(comp.time, false);
+            var offP = [baseP[0] + ox, baseP[1] + oy];
+            if (baseP.length > 2) { offP.push(baseP[2] + oz); }
+            if (doIn) { mfSaasWriteKeys(posP, layer.inPoint, layer.inPoint + durIn, offP, baseP, null, null); }
+            if (doOut) { mfSaasWriteKeys(posP, Math.max(layer.inPoint + 0.1, layer.outPoint - durOut), layer.outPoint, baseP, offP, null, null); }
           }
+          var sxVal = cfg.scaleX != null ? Number(cfg.scaleX) : (cfg.scaleFrom != null ? Number(cfg.scaleFrom) : 100);
+          var syVal = cfg.scaleY != null ? Number(cfg.scaleY) : sxVal;
+          if (sxVal !== 100 || syVal !== 100) {
+            var scP = xf.property("ADBE Scale");
+            var baseS = scP.valueAtTime(comp.time, false);
+            var offS = [baseS[0] * (sxVal / 100), baseS[1] * (syVal / 100)];
+            if (baseS.length > 2) { offS.push(baseS[2]); }
+            if (doIn) { mfSaasWriteKeys(scP, layer.inPoint, layer.inPoint + durIn, offS, baseS, null, null); }
+            if (doOut) { mfSaasWriteKeys(scP, Math.max(layer.inPoint + 0.1, layer.outPoint - durOut), layer.outPoint, baseS, offS, null, null); }
+          }
+          if (Number(cfg.rotation)) {
+            var rzP = xf.property("ADBE Rotate Z");
+            var bRz = rzP.valueAtTime(comp.time, false);
+            if (doIn) { mfSaasWriteKeys(rzP, layer.inPoint, layer.inPoint + durIn, bRz + Number(cfg.rotation), bRz, null, null); }
+            if (doOut) { mfSaasWriteKeys(rzP, Math.max(layer.inPoint + 0.1, layer.outPoint - durOut), layer.outPoint, bRz, bRz + Number(cfg.rotation), null, null); }
+          }
+          if (layer.threeDLayer && Number(cfg.rotateX)) {
+            var rxP = xf.property("ADBE Rotate X");
+            var bRx = rxP.valueAtTime(comp.time, false);
+            if (doIn) { mfSaasWriteKeys(rxP, layer.inPoint, layer.inPoint + durIn, bRx + Number(cfg.rotateX), bRx, null, null); }
+            if (doOut) { mfSaasWriteKeys(rxP, Math.max(layer.inPoint + 0.1, layer.outPoint - durOut), layer.outPoint, bRx, bRx + Number(cfg.rotateX), null, null); }
+          }
+          if (layer.threeDLayer && Number(cfg.rotateY)) {
+            var ryP = xf.property("ADBE Rotate Y");
+            var bRy = ryP.valueAtTime(comp.time, false);
+            if (doIn) { mfSaasWriteKeys(ryP, layer.inPoint, layer.inPoint + durIn, bRy + Number(cfg.rotateY), bRy, null, null); }
+            if (doOut) { mfSaasWriteKeys(ryP, Math.max(layer.inPoint + 0.1, layer.outPoint - durOut), layer.outPoint, bRy, bRy + Number(cfg.rotateY), null, null); }
+          }
+          if (cfg.opacityFade) {
+            var opP = xf.property("ADBE Opacity");
+            if (doIn) { mfSaasWriteKeys(opP, layer.inPoint, layer.inPoint + durIn * 0.65, 0, 100, null, null); }
+            if (doOut) { mfSaasWriteKeys(opP, Math.max(layer.inPoint + 0.1, layer.outPoint - durOut * 0.65), layer.outPoint, 100, 0, null, null); }
+          }
+          if (Number(cfg.blur) > 0) {
+            var fxK = layer.property("ADBE Effect Parade");
+            if (fxK && fxK.canAddProperty("ADBE Gaussian Blur 2")) {
+              var blK = fxK.property("MF Composer Blur") || fxK.addProperty("ADBE Gaussian Blur 2");
+              blK.name = "MF Composer Blur";
+              if (doIn) { mfSaasWriteKeys(blK.property(1), layer.inPoint, layer.inPoint + durIn, Number(cfg.blur), 0, null, null); }
+              if (doOut) { mfSaasWriteKeys(blK.property(1), Math.max(layer.inPoint + 0.1, layer.outPoint - durOut), layer.outPoint, 0, Number(cfg.blur), null, null); }
+            }
+          }
+        } else {
+          if (args.kind === "transition") {
+            if (args.slot === "in" || args.slot === "both") {
+              mfComposerUpsertMarker(layer, "MF IN", layer.inPoint + durIn);
+            }
+            if (args.slot === "out" || args.slot === "both") {
+              mfComposerUpsertMarker(layer, "MF OUT", Math.max(layer.inPoint + 0.1, layer.outPoint - durOut));
+            }
+          }
+          ex = args.expressions || {};
+          for (j = 0; j < map.length; j++) {
+            if (ex[map[j][0]]) {
+              p = xf.property(map[j][1]);
+              if (p && p.canSetExpression) {
+                p.expression = String(ex[map[j][0]]);
+                p.expressionEnabled = true;
+              }
+            }
+          }
+          if (ex.blur) {
+            var fxParade = layer.property("ADBE Effect Parade");
+            if (fxParade && fxParade.canAddProperty("ADBE Gaussian Blur 2")) {
+              var bl = fxParade.property("MF Composer Blur") || fxParade.addProperty("ADBE Gaussian Blur 2");
+              bl.name = "MF Composer Blur";
+              bl.property(1).expression = String(ex.blur);
+            }
+          }
+        }
+        if (cfg.includeSfx) {
+          mfComposerUpsertMarker(layer, "MF SFX: " + String(args.sfx || "whoosh"), layer.inPoint);
         }
         applied++;
       } catch (el) {
-        skipped.push({ name: ly.name, reason: mfErr(el) });
+        skipped.push({ name: layer.name, reason: mfErr(el) });
       }
     }
     return { applied: applied, mode: args.engineMode || "marker-rig", slot: args.slot || "in", skipped: skipped };
@@ -1056,22 +1423,34 @@ function mfComposerApply(args) {
 }
 
 function mfComposerRemove() {
-  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  try { mfAssertHost(); } catch (eHost) { return mfFail(mfErr(eHost)); }
   return mfWithUndo("Composer: Remove Rig", function (comp) {
     var layers = comp.selectedLayers;
     if (!layers || !layers.length) { throw new Error("Select at least one layer first."); }
-    var removed = 0;
-    var props = ["ADBE Position", "ADBE Scale", "ADBE Rotate Z", "ADBE Rotate X", "ADBE Rotate Y", "ADBE Opacity"];
-    for (var i = 0; i < layers.length; i++) {
-      var ly = layers[i];
-      if (ly.locked) { continue; }
-      var xf = ly.property("ADBE Transform Group");
-      for (var j = 0; j < props.length; j++) {
+    var removed = 0, i, j, layer, xf, fx, eff, mk, props = ["ADBE Position", "ADBE Scale", "ADBE Rotate Z", "ADBE Rotate X", "ADBE Rotate Y", "ADBE Opacity"];
+    for (i = 0; i < layers.length; i++) {
+      layer = layers[i];
+      if (layer.locked) { continue; }
+      xf = layer.property("ADBE Transform Group");
+      for (j = 0; j < props.length; j++) {
         try {
           var pr = xf.property(props[j]);
           if (pr && pr.canSetExpression && /MotionForge Composer/.test(pr.expression)) { pr.expression = ""; }
         } catch (ep) {}
       }
+      fx = layer.property("ADBE Effect Parade");
+      if (fx) {
+        for (j = fx.numProperties; j >= 1; j--) {
+          eff = fx.property(j);
+          if (eff && /^MF (Composer|Effect)/.test(eff.name)) { eff.remove(); }
+        }
+      }
+      try {
+        mk = layer.property("ADBE Marker");
+        for (j = mk.numKeys; j >= 1; j--) {
+          if (/^MF (IN|OUT|SFX)/.test(mk.keyValue(j).comment)) { mk.removeKey(j); }
+        }
+      } catch (em) {}
       removed++;
     }
     return { removed: removed };
@@ -1079,31 +1458,32 @@ function mfComposerRemove() {
 }
 
 function mfMoveAnchorPoint(args) {
+  
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
-  var ax = args.ax != null ? Number(args.ax) : 0.5;
-  var ay = args.ay != null ? Number(args.ay) : 0.5;
-  var centerComp = !!args.centerInComp;
+  var ax = args && args.ax != null ? Number(args.ax) : 0.5;
+  var ay = args && args.ay != null ? Number(args.ay) : 0.5;
+  var centerComp = !!(args && args.centerInComp);
   return mfWithUndo("Composer: Move Anchor Point", function (comp) {
     var layers = comp.selectedLayers;
     if (!layers || !layers.length) { throw new Error("Select at least one layer first."); }
-    var moved = 0, skipped = [];
-    for (var i = 0; i < layers.length; i++) {
-      var ly = layers[i];
-      if (ly.locked) { skipped.push({ name: ly.name, reason: "layer is locked" }); continue; }
+    var moved = 0, skipped = [], i, layer, rect, xf, apP, posP, scP, ap, pos, sc, newAx, newAy, dx, dy;
+    for (i = 0; i < layers.length; i++) {
+      layer = layers[i];
+      if (layer.locked) { skipped.push({ name: layer.name, reason: "layer is locked" }); continue; }
       try {
-        var rect = ly.sourceRectAtTime(comp.time, false);
-        var xf = ly.property("ADBE Transform Group");
-        var apP = xf.property("ADBE Anchor Point");
-        var posP = xf.property("ADBE Position");
-        var scP = xf.property("ADBE Scale");
-        var ap = apP.valueAtTime(comp.time, false);
-        var pos = posP.valueAtTime(comp.time, false);
-        var sc = scP.valueAtTime(comp.time, false);
-        var newAx = rect.left + rect.width * ax;
-        var newAy = rect.top + rect.height * ay;
-        var dx = (newAx - ap[0]) * (sc[0] / 100);
-        var dy = (newAy - ap[1]) * (sc[1] / 100);
+        rect = layer.sourceRectAtTime(comp.time, false);
+        xf = layer.property("ADBE Transform Group");
+        apP = xf.property("ADBE Anchor Point");
+        posP = xf.property("ADBE Position");
+        scP = xf.property("ADBE Scale");
+        ap = apP.valueAtTime(comp.time, false);
+        pos = posP.valueAtTime(comp.time, false);
+        sc = scP.valueAtTime(comp.time, false);
+        newAx = rect.left + rect.width * ax;
+        newAy = rect.top + rect.height * ay;
+        dx = (newAx - ap[0]) * (sc[0] / 100);
+        dy = (newAy - ap[1]) * (sc[1] / 100);
         apP.setValue(ap.length > 2 ? [newAx, newAy, ap[2]] : [newAx, newAy]);
         if (centerComp) {
           posP.setValue(pos.length > 2 ? [comp.width / 2, comp.height / 2, pos[2]] : [comp.width / 2, comp.height / 2]);
@@ -1112,7 +1492,7 @@ function mfMoveAnchorPoint(args) {
         }
         moved++;
       } catch (e2) {
-        skipped.push({ name: ly.name, reason: mfErr(e2) });
+        skipped.push({ name: layer.name, reason: mfErr(e2) });
       }
     }
     return { moved: moved, skipped: skipped };
@@ -1120,20 +1500,23 @@ function mfMoveAnchorPoint(args) {
 }
 
 function mfShiftLayers(args) {
+  
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   return mfWithUndo("Composer: Shift Layers", function (comp) {
     var layers = comp.selectedLayers;
     if (!layers || !layers.length) { throw new Error("Select layers to stagger."); }
-    var times = args.startTimes || [];
-    var base = args.alignPlayhead ? comp.time : null;
-    var shifted = 0;
-    for (var i = 0; i < layers.length; i++) {
-      var ly = layers[i];
-      if (ly.locked) { continue; }
-      var targetIn = i < times.length ? Number(times[i]) : comp.time;
+    var times = (args && args.startTimes) || [];
+    var alignPlayhead = !!(args && args.alignPlayhead);
+    var base = alignPlayhead ? comp.time : null;
+    var shifted = 0, i, layer, targetIn, delta;
+    for (i = 0; i < layers.length; i++) {
+      layer = layers[i];
+      if (layer.locked) { continue; }
+      targetIn = (i < times.length) ? Number(times[i]) : comp.time;
       if (base !== null) { targetIn = base + targetIn; }
-      ly.startTime = ly.startTime + (targetIn - ly.inPoint);
+      delta = targetIn - layer.inPoint;
+      layer.startTime = layer.startTime + delta;
       shifted++;
     }
     return { shifted: shifted };
@@ -1148,6 +1531,8 @@ module.exports = {
   mfBakeSpring: mfBakeSpring,
   mfApplyEase: mfApplyEase,
   mfApplySaasPreset: mfApplySaasPreset,
+  mfRemoveSaasLayer: mfRemoveSaasLayer,
+  mfBuildAeProject: mfBuildAeProject,
   mfImportSaasAep: mfImportSaasAep,
   mfApplyBrandKitAll: mfApplyBrandKitAll,
   mfExportSelectedAep: mfExportSelectedAep,
@@ -1158,7 +1543,5 @@ module.exports = {
   mfComposerRemove: mfComposerRemove,
   mfMoveAnchorPoint: mfMoveAnchorPoint,
   mfShiftLayers: mfShiftLayers,
-  mfRemoveSaasLayer: mfRemoveSaasLayer,
-  mfBuildAeProject: mfBuildAeProject,
   _VERSION: MF_HOST_VERSION
 };
