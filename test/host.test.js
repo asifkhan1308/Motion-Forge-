@@ -105,6 +105,17 @@ function makeAE(kind = KIND, opts = {}) {
     };
     p.setInterpolationTypeAtKey = (i, a, b) => { p.keys[i - 1].inType = a; p.keys[i - 1].outType = b; };
     p.removeKey = (i) => { p.keys.splice(i - 1, 1); };
+    p.setValueAtTime = (t, v) => {
+      const at = p.keys.findIndex((k) => Math.abs(k.t - t) < 1e-9);
+      if (at >= 0) { p.keys[at].v = v; return; }
+      p.keys.push({ t, v, inEase: null, outEase: null, inType: KeyframeInterpolationType.LINEAR, outType: KeyframeInterpolationType.LINEAR, roving: false });
+      p.keys.sort((a, b) => a.t - b.t);
+    };
+    p.nearestKeyIndex = (t) => {
+      let best = 1;
+      p.keys.forEach((k, i) => { if (Math.abs(k.t - t) < Math.abs(p.keys[best - 1].t - t)) { best = i + 1; } });
+      return best;
+    };
     p.setValuesAtTimes = (ts, vs) => { p.keys = ts.map((t, i) => ({ t, v: vs[i], inType: KeyframeInterpolationType.LINEAR, outType: KeyframeInterpolationType.LINEAR })); };
     p.valueAtTime = (t) => {
       if (p.lazyError && p.expression) p.expressionError = p.lazyError;
@@ -127,7 +138,34 @@ function makeAE(kind = KIND, opts = {}) {
 
   function layer(index, name, Klass, props, extra = {}) {
     const L = Object.create(Klass.prototype);
-    Object.assign(L, { index, name, locked: false, nullLayer: false, adjustmentLayer: false, source: null, hasVideo: true, threeDLayer: false }, extra);
+    Object.assign(L, { name, locked: false, nullLayer: false, adjustmentLayer: false, source: null, hasVideo: true, threeDLayer: false,
+      comment: "", enabled: true, inPoint: 0 }, extra);
+    /* Like After Effects: the index follows the stack, and moving a layer in time moves its keyframes. */
+    Object.defineProperty(L, "index", { get: () => { const i = comp.layers.indexOf(L); return i >= 0 ? i + 1 : index; } });
+    let startTime = 0;
+    Object.defineProperty(L, "startTime", {
+      get: () => startTime,
+      set: (v) => {
+        const d = v - startTime;
+        startTime = v;
+        L.inPoint += d;
+        transformProps().forEach((p) => p.keys.forEach((k) => { k.t += d; }));
+      }
+    });
+    const transformProps = () => L.children[0].children;
+    L.remove = () => { comp.layers.splice(comp.layers.indexOf(L), 1); };
+    L.moveBefore = (o) => { comp.layers.splice(comp.layers.indexOf(L), 1); comp.layers.splice(comp.layers.indexOf(o), 0, L); };
+    L.moveAfter = (o) => { comp.layers.splice(comp.layers.indexOf(L), 1); comp.layers.splice(comp.layers.indexOf(o) + 1, 0, L); };
+    L.duplicate = () => {
+      const copies = transformProps().map((p) => {
+        const c = prop(p.name, { matchName: p.matchName, dims: p.keys.length && Array.isArray(p.keys[0].v) ? p.keys[0].v.length : 1,
+          spatial: p.isSpatial, keys: JSON.parse(JSON.stringify(p.keys)) });
+        return c;
+      });
+      const D = layer(0, L.name, Klass, copies, { comment: L.comment, enabled: L.enabled, inPoint: L.inPoint });
+      comp.layers.splice(comp.layers.indexOf(L), 0, D);
+      return D;
+    };
     const transform = group("ADBE Transform Group", props);
     const fx = effectParade();
     L.children = [transform, fx];
@@ -146,9 +184,12 @@ function makeAE(kind = KIND, opts = {}) {
   Object.defineProperty(comp, "numLayers", { get: () => comp.layers.length });
   /* New shape layers: a Position to animate and an Effects group; no shape contents. */
   const addShape = () => {
-    const L = layer(comp.layers.length + 1, "Shape Layer", ShapeLayer,
-      [prop("Position", { matchName: "ADBE Position", dims: 2, spatial: true, keys: [{ t: 0, v: [960, 540] }] })]);
-    comp.layers.push(L);
+    const L = layer(1, "Shape Layer", ShapeLayer, [
+      prop("Position", { matchName: "ADBE Position", dims: 2, spatial: true, keys: [{ t: 0, v: [960, 540] }] }),
+      prop("Scale", { matchName: "ADBE Scale", dims: 2, keys: [{ t: 0, v: [100, 100] }] }),
+      prop("Opacity", { matchName: "ADBE Opacity", keys: [{ t: 0, v: 100 }] })
+    ]);
+    comp.layers.unshift(L);           /* new layers go on top, as in After Effects */
     return L;
   };
   let layerList = comp.layers;
@@ -529,10 +570,18 @@ const RPC_SAMPLES = {
   mfRemoveExpression: { targets: [] },
   mfComposerApply: { beats: [], accents: [] },
   mfMoveAnchorPoint: { where: "center" },
-  mfShiftLayers: { delta: 0.5 }
+  mfShiftLayers: { delta: 0.5 },
+  mfToggleSaasLayer: { instanceId: "missing" },
+  mfReorderSaasLayer: { instanceId: "missing", delta: 1 },
+  mfDuplicateSaasLayer: { instanceId: "missing" },
+  mfUpdateSaasLayer: { instanceId: "missing", startTime: 1 },
+  mfAutoSequenceSaas: { gap: 0.35 },
+  mfClearSaasLayers: {},
+  mfUpdateCompSettings: { width: 1280, height: 720, fps: 30, duration: 6, name: "Demo" },
+  mfSetCompTime: { time: 1 }
 };
-const RPC_NAMES = ["mfPing", "mfGetSelection", "mfApplySpring", "mfRemoveSpring", "mfBakeSpring", "mfApplyEase",
-  "mfAnalyzeProjectColors", "mfComposerRemove"].concat(Object.keys(RPC_SAMPLES));
+/* Every function the UXP port exports is an RPC, so a new one cannot be left out of these sweeps. */
+const RPC_NAMES = Object.keys(require("../host/aehost.js")).filter((n) => /^mf/.test(n));
 
 test("every host function answers with an envelope, never throws, and closes its undo group", () => {
   for (const fn of RPC_NAMES) {
@@ -554,7 +603,8 @@ function rpcScene(kind) {
 cepOnly("CEP and UXP hosts give the same answer to every RPC", () => {
   for (const fn of RPC_NAMES) {
     /* Error text quotes the failing source, which reads AE.app in the UXP port. */
-    const same = (r) => (r.ok ? r : { ok: false, error: r.error.replace(/\bAE\./g, "") });
+    /* Record ids are random. */
+    const same = (r) => JSON.parse(JSON.stringify(r.ok ? r : { ok: false, error: r.error.replace(/\bAE\./g, "") }).replace(/inst-[a-z0-9]+-[a-z0-9]+/g, "inst-id"));
     assert.deepEqual(same(call(rpcScene("uxp").ae, fn, RPC_SAMPLES[fn] || {})), same(call(rpcScene("cep").ae, fn, RPC_SAMPLES[fn] || {})), fn);
   }
 });
@@ -565,7 +615,7 @@ test("SaaS import with no .aep on disk reuses the asset folder and builds the el
   assert.equal(r1.ok, true, r1.error);
   assert.equal(r1.data.mode, "procedural-fallback");
   assert.equal(ae.comp.layers.length, 2, "one new layer");
-  assert.equal(ae.comp.layers[1].name, "MF · Card rise");
+  assert.equal(ae.comp.layers[0].name, "MF · Card rise");
   assert.deepEqual(ae.projectItems.map((f) => f.name), ["_SaaS_Kit_Assets"]);
   call(ae, "mfImportSaasAep", RPC_SAMPLES.mfImportSaasAep);
   assert.deepEqual(ae.projectItems.map((f) => f.name), ["_SaaS_Kit_Assets"], "asset folder reused, not duplicated");
@@ -578,4 +628,227 @@ test("UXP without ExtendScript's File still imports: the missing file takes the 
   assert.equal(r.ok, true, r.error);
   assert.equal(r.data.mode, "procedural-fallback");
   assert.equal(ae.comp.layers.length, 1);
+});
+
+/* ---------- SaaS Kit: records, timeline list and layer actions ---------- */
+
+const ease1 = [{ speed: 0, influence: 30 }];
+const saasArgs = (o = {}) => {
+  const t0 = o.t0 == null ? 1 : o.t0, t1 = t0 + 0.6;
+  return {
+    presetId: o.id || "card-rise", presetName: o.name || "Card rise", mode: o.mode || "component",
+    targetLayerIndex: o.target || null, startTime: t0,
+    tracks: [
+      { prop: "opacity", from: 0, to: 100, t0, t1, outEase: ease1, inEase: ease1 },
+      { prop: "positionOffset", from: [0, 40], to: [0, 0], t0, t1, outEase: ease1, inEase: ease1 }
+    ],
+    meta: { presetId: o.id || "card-rise", settings: { duration: 0.6, intensity: 1 } }
+  };
+};
+const saasList = (ae) => call(ae, "mfGetSelection").data.saasLayers;
+const keyTimes = (p) => p.keys.map((k) => Math.round(k.t * 1000) / 1000);
+
+test("SaaS component: recorded on its own layer, listed in the selection, instance returned", () => {
+  const { ae } = scene();
+  const r = call(ae, "mfApplySaasPreset", saasArgs());
+  assert.equal(r.ok, true, r.error);
+  const list = saasList(ae);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].instanceId, r.data.instance.instanceId);
+  assert.deepEqual([list[0].mode, list[0].layerIndex, list[0].layerName, list[0].presetId, list[0].visible], ["component", 1, "MF · Card rise", "card-rise", true]);
+  assert.equal(list[0].startTime, 1);
+  assert.ok(Math.abs(list[0].duration - 0.6) < 1e-9);
+  const op = ae.comp.layers[0].property("ADBE Transform Group").property("ADBE Opacity");
+  assert.deepEqual(keyTimes(op), [0, 1, 1.6]);
+});
+
+test("SaaS modifiers: two on one layer both stay listed; removing one keeps the layer and the other's keys", () => {
+  const { ae, L1, op } = scene();
+  const a = call(ae, "mfApplySaasPreset", saasArgs({ mode: "modifier", target: 1, t0: 3, id: "fade", name: "Fade" })).data.instance;
+  const b = call(ae, "mfApplySaasPreset", saasArgs({ mode: "modifier", target: 1, t0: 5, id: "rise", name: "Rise" })).data.instance;
+  assert.deepEqual(saasList(ae).map((x) => x.presetName), ["Fade", "Rise"], "the second modifier did not overwrite the first");
+  assert.deepEqual(keyTimes(op), [0, 3, 3.6, 5, 5.6]);
+  const r = call(ae, "mfRemoveSaasLayer", { instanceId: a.instanceId, layerIndex: 1 });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.data.mode, "modifier");
+  assert.equal(ae.comp.layers.length, 1, "the animated layer is not deleted");
+  assert.equal(ae.comp.layers[0], L1);
+  assert.deepEqual(keyTimes(op), [0, 5, 5.6], "only Fade's keys went; your key at 0 s and Rise's stay");
+  assert.deepEqual(saasList(ae).map((x) => x.instanceId), [b.instanceId]);
+});
+
+test("removing by layer index alone never deletes a layer MotionForge did not make", () => {
+  const { ae, L1 } = scene();
+  const r = call(ae, "mfRemoveSaasLayer", { layerIndex: 1 });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /not made by MotionForge/);
+  assert.equal(ae.comp.layers[0], L1);
+  const c = call(ae, "mfApplySaasPreset", saasArgs()).data.instance;
+  assert.equal(call(ae, "mfRemoveSaasLayer", { instanceId: c.instanceId }).data.mode, "component");
+  assert.deepEqual(ae.comp.layers.slice(), [L1]);
+});
+
+test("toggle shows and hides a component layer; a modifier refuses with a reason", () => {
+  const { ae } = scene();
+  const c = call(ae, "mfApplySaasPreset", saasArgs()).data.instance;
+  assert.equal(call(ae, "mfToggleSaasLayer", { instanceId: c.instanceId }).data.visible, false);
+  assert.equal(ae.comp.layers[0].enabled, false);
+  assert.equal(saasList(ae)[0].visible, false);
+  assert.equal(call(ae, "mfToggleSaasLayer", { instanceId: c.instanceId }).data.visible, true);
+  const m = call(ae, "mfApplySaasPreset", saasArgs({ mode: "modifier", target: 2, t0: 4 })).data.instance;
+  const r = call(ae, "mfToggleSaasLayer", { instanceId: m.instanceId });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /modifier/);
+  assert.equal(call(ae, "mfToggleSaasLayer", { instanceId: "gone" }).ok, false);
+  assert.equal(ae.log.undoOpen, 0);
+});
+
+test("reorder moves component layers in the stack and swaps records on one layer", () => {
+  const { ae, L1 } = scene();
+  const a = call(ae, "mfApplySaasPreset", saasArgs({ name: "A" })).data.instance;
+  const b = call(ae, "mfApplySaasPreset", saasArgs({ name: "B" })).data.instance;
+  assert.deepEqual(saasList(ae).map((x) => x.presetName), ["B", "A"], "newest on top");
+  assert.equal(call(ae, "mfReorderSaasLayer", { instanceId: b.instanceId, delta: 1 }).data.reordered, true);
+  assert.deepEqual(ae.comp.layers.map((l) => l.name), ["MF · A", "MF · B", "Card"]);
+  assert.equal(call(ae, "mfReorderSaasLayer", { instanceId: a.instanceId, delta: -1 }).data.reordered, false, "already at the top");
+  const m1 = call(ae, "mfApplySaasPreset", saasArgs({ mode: "modifier", target: 3, t0: 3, name: "M1" })).data.instance;
+  call(ae, "mfApplySaasPreset", saasArgs({ mode: "modifier", target: 3, t0: 5, name: "M2" }));
+  call(ae, "mfReorderSaasLayer", { instanceId: m1.instanceId, delta: 1 });
+  assert.deepEqual(saasList(ae).map((x) => x.presetName), ["A", "B", "M2", "M1"]);
+  const across = call(ae, "mfReorderSaasLayer", { instanceId: m1.instanceId, delta: -1 });
+  assert.equal(across.ok, true, "M1 and M2 share a layer, so this is a swap");
+  const r = call(ae, "mfReorderSaasLayer", { instanceId: saasList(ae)[2].instanceId, delta: -1 });
+  assert.equal(r.ok, false, "a modifier cannot move past another layer");
+  assert.match(r.error, /stays on "Card"/);
+  assert.equal(ae.comp.layers[2], L1);
+});
+
+test("duplicate copies a component 0.45 s later with new ids; a modifier refuses", () => {
+  const { ae } = scene();
+  const c = call(ae, "mfApplySaasPreset", saasArgs()).data.instance;
+  const r = call(ae, "mfDuplicateSaasLayer", { instanceId: c.instanceId });
+  assert.equal(r.ok, true, r.error);
+  assert.notEqual(r.data.instance.instanceId, c.instanceId);
+  assert.equal(r.data.instance.layerName, "MF · Card rise Copy");
+  assert.ok(Math.abs(r.data.instance.startTime - 1.45) < 1e-9);
+  assert.deepEqual(ae.comp.layers.map((l) => l.name), ["MF · Card rise Copy", "MF · Card rise", "Card"]);
+  assert.deepEqual(keyTimes(ae.comp.layers[0].property("ADBE Transform Group").property("ADBE Opacity")), [0.45, 1.45, 2.05]);
+  assert.equal(saasList(ae).length, 2);
+  const m = call(ae, "mfApplySaasPreset", saasArgs({ mode: "modifier", target: 3, t0: 4 })).data.instance;
+  assert.equal(call(ae, "mfDuplicateSaasLayer", { instanceId: m.instanceId }).ok, false);
+});
+
+test("update with new tracks replaces only that record's keyframes", () => {
+  const { ae, op } = scene();
+  const m = call(ae, "mfApplySaasPreset", saasArgs({ mode: "modifier", target: 1, t0: 3 })).data.instance;
+  const upd = Object.assign(saasArgs({ mode: "modifier", target: 1, t0: 6 }), { instanceId: m.instanceId, settings: { duration: 0.6, intensity: 2 } });
+  const r = call(ae, "mfUpdateSaasLayer", upd);
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(keyTimes(op), [0, 6, 6.6], "old window cleared, new keys written, your key kept");
+  assert.equal(r.data.instance.startTime, 6);
+  assert.equal(saasList(ae)[0].settings.intensity, 2);
+});
+
+test("update without tracks moves a component in time and stores its settings", () => {
+  const { ae } = scene();
+  const c = call(ae, "mfApplySaasPreset", saasArgs()).data.instance;
+  const r = call(ae, "mfUpdateSaasLayer", { instanceId: c.instanceId, startTime: 2.5, settings: { duration: 1.2 } });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.data.instance.startTime, 2.5);
+  assert.equal(r.data.instance.duration, 1.2);
+  assert.deepEqual(keyTimes(ae.comp.layers[0].property("ADBE Transform Group").property("ADBE Opacity")), [1.5, 2.5, 3.1]);
+});
+
+test("auto-sequence lays components end to end and leaves modifiers where they are", () => {
+  const { ae, op } = scene();
+  call(ae, "mfApplySaasPreset", saasArgs({ name: "A", t0: 0 }));
+  call(ae, "mfApplySaasPreset", saasArgs({ name: "B", t0: 0 }));
+  call(ae, "mfApplySaasPreset", saasArgs({ mode: "modifier", target: 3, t0: 3, name: "M" }));
+  const r = call(ae, "mfAutoSequenceSaas", { gap: 0.35 });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.data.sequenced, 2);
+  assert.deepEqual(r.data.skipped.map((x) => x.name), ["M"]);
+  assert.deepEqual(saasList(ae).map((x) => [x.presetName, x.startTime]), [["B", 0], ["A", 0.75], ["M", 3]]);
+  assert.deepEqual(keyTimes(op), [0, 3, 3.6]);
+});
+
+test("auto-sequence lengthens the comp when the layers run past its end", () => {
+  const { ae } = scene();
+  ae.comp.duration = 2;
+  for (let i = 0; i < 4; i++) { call(ae, "mfApplySaasPreset", saasArgs({ t0: 0 })); }
+  const r = call(ae, "mfAutoSequenceSaas", { gap: 0.35 });
+  assert.equal(r.data.duration, 5, "4 × 0.75 s + 1.5 s tail, rounded up");
+});
+
+test("clear deletes MotionForge's layers and modifier keys; your layer and keys stay", () => {
+  const { ae, L1, op } = scene();
+  call(ae, "mfApplySaasPreset", saasArgs());
+  call(ae, "mfApplySaasPreset", saasArgs({ mode: "modifier", target: 2, t0: 3 }));
+  const r = call(ae, "mfClearSaasLayers", {});
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.data.removed, 2);
+  assert.deepEqual(ae.comp.layers.slice(), [L1]);
+  assert.deepEqual(keyTimes(op), [0]);
+  assert.equal(L1.comment, "");
+  assert.deepEqual(saasList(ae), []);
+});
+
+test("comp settings are clamped like the preview; playhead moves inside the comp", () => {
+  const { ae } = scene();
+  const r = call(ae, "mfUpdateCompSettings", { name: "x".repeat(80), width: 100, height: 1080.4, fps: 500, duration: 1 });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual([r.data.name.length, r.data.width, r.data.height, r.data.fps, r.data.duration], [60, 320, 1080, 120, 2]);
+  assert.equal(call(ae, "mfSetCompTime", { time: 99 }).data.time, 2);
+  assert.equal(call(ae, "mfSetCompTime", { time: -3 }).data.time, 0);
+  assert.equal(ae.log.undoOpen, 0);
+});
+
+test("undo and redo point to After Effects' own Edit menu", () => {
+  const { ae } = scene();
+  assert.match(call(ae, "mfUndo").error, /Edit > Undo/);
+  assert.match(call(ae, "mfRedo").error, /Edit > Redo/);
+});
+
+test("a 0.2.0 SaaS comment reads as one record; an unreadable one is ignored", () => {
+  const { ae, L1 } = scene();
+  L1.comment = 'MF_SAAS:{"presetId":"fade","settings":{"duration":1.5}}';
+  const list = saasList(ae);
+  assert.deepEqual([list.length, list[0].mode, list[0].presetId, list[0].duration], [1, "modifier", "fade", 1.5]);
+  const gone = call(ae, "mfRemoveSaasLayer", { instanceId: list[0].instanceId });
+  assert.equal(gone.ok, true, "an old record can still be removed from the panel");
+  assert.equal(L1.comment, "");
+  assert.deepEqual(ae.comp.layers.slice(), [L1], "removing a 0.2.0 record keeps the layer");
+  L1.comment = "MF_SAAS:{not json";
+  const sel = call(ae, "mfGetSelection");
+  assert.equal(sel.ok, true);
+  assert.deepEqual(sel.data.saasLayers, []);
+  L1.comment = "my own note";
+  call(ae, "mfClearSaasLayers", {});
+  assert.equal(L1.comment, "my own note", "a comment that is not ours is never cleared");
+});
+
+test("the panel's live update with a real preset keeps the drop time when the delay changes", () => {
+  const S = require("../core/saas.js");
+  const preset = S.PRESETS.filter((p) => p.type !== "modifier" && p.keyframes && p.keyframes.tracks && p.keyframes.tracks.opacity)[0];
+  assert.ok(preset, "a component preset with an opacity track");
+  const settings = S.defaultSettings(preset, S.defaultBrandTheme());
+  settings.delay = 0.2;
+  const { ae } = scene();
+  const applied = call(ae, "mfApplySaasPreset", S.buildApplyPayload(preset, settings, { mode: "component", startTime: 2 }));
+  assert.equal(applied.ok, true, applied.error);
+  assert.ok(Math.abs(applied.data.instance.startTime - 2.2) < 1e-9);
+
+  /* What panel/js/saas.js syncActiveInstance sends in After Effects. */
+  const inst = saasList(ae)[0];
+  const next = Object.assign({}, settings, { delay: 0.5 });
+  const oldDelay = Math.max(0, Number(inst.settings && inst.settings.delay) || 0);
+  const args = S.buildApplyPayload(preset, next, { mode: inst.mode, startTime: Math.max(0, inst.startTime - oldDelay) });
+  args.instanceId = inst.instanceId;
+  args.settings = next;
+  const r = call(ae, "mfUpdateSaasLayer", args);
+  assert.equal(r.ok, true, r.error);
+  assert.ok(Math.abs(r.data.instance.startTime - 2.5) < 1e-9, "drop at 2 s + new delay 0.5 s, not 2.7 s");
+  const op = ae.comp.layers[0].property("ADBE Transform Group").property("ADBE Opacity");
+  assert.equal(op.keys.filter((k) => k.t > 0.1 && k.t < 2.45).length, 0, "the old keys at 2.2 s are gone");
+  assert.ok(op.keys.some((k) => Math.abs(k.t - 2.5) < 1e-6), "new keys start at 2.5 s");
 });

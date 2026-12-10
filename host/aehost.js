@@ -274,10 +274,16 @@ function mfGetSelection() {
         }
       }
     }
+    var saasLayers = [], all, q;
+    try {
+      all = mfSaasAll(comp);
+      for (q = 0; q < all.length; q++) { saasLayers.push(mfSaasPublic(all[q].layer, all[q].item)); }
+    } catch (es) { saasLayers = []; }
     return mfOk({
-      comp: { name: comp.name, fps: comp.frameRate, duration: comp.duration, time: comp.time },
+      comp: { name: comp.name, width: comp.width, height: comp.height, fps: comp.frameRate, duration: comp.duration, time: comp.time },
       layers: layers,
-      props: out
+      props: out,
+      saasLayers: saasLayers
     });
   } catch (e) {
     return mfFail("Could not read the selection: " + mfErr(e));
@@ -629,31 +635,204 @@ function mfSaasApplyTracks(layer, args) {
   }
 }
 
-function mfSaasCreateComponent(comp, args) {
-  var layer, contents, grp, rect, fill, stroke, fx, sh;
+/* ---------- SaaS Kit instance records ----------
+ * Every layer the SaaS Kit creates or animates carries its records in the
+ * layer comment:
+ *   MF_SAAS:{"v":2,"items":[record, ...]}
+ *   record: { instanceId, presetId, presetName, mode, engineMode,
+ *             startTime, duration, settings, windows: [{ prop, t0, t1 }] }
+ * mode "component": the layer was made by MotionForge and belongs to it.
+ * mode "modifier": the keyframes inside `windows` on someone else's layer.
+ * A 0.2.0 comment (the bare preset meta) reads as one record.
+ */
+var MF_SAAS_TAG = "MF_SAAS:";
+var MF_SAAS_NAME = "MF · ";
+
+function mfStartsWith(s, prefix) { return s.substr(0, prefix.length) === prefix; }
+
+function mfSaasNewId() {
+  return "inst-" + (new Date().getTime()).toString(36) + "-" + Math.floor(Math.random() * 2176782336).toString(36);
+}
+
+function mfSaasRead(layer) {
+  var c, data, out = [], i, legacyComponent;
+  try { c = String(layer.comment || ""); } catch (e) { return []; }
+  if (!mfStartsWith(c, MF_SAAS_TAG)) { return []; }
+  try { data = JSON.parse(c.substr(MF_SAAS_TAG.length)); } catch (e2) { return []; }
+  if (!data || typeof data !== "object") { return []; }
+  if (data.v === 2 && mfIsArray(data.items)) {
+    for (i = 0; i < data.items.length; i++) {
+      if (data.items[i] && typeof data.items[i].instanceId === "string") { out.push(data.items[i]); }
+    }
+    return out;
+  }
+  legacyComponent = mfStartsWith(String(layer.name), MF_SAAS_NAME);
+  return [{
+    instanceId: "legacy-" + layer.index,
+    presetId: String(data.presetId || ""),
+    presetName: legacyComponent ? String(layer.name).substr(MF_SAAS_NAME.length) : String(data.presetId || "SaaS preset"),
+    mode: legacyComponent ? "component" : "modifier",
+    engineMode: "procedural",
+    startTime: Number(layer.inPoint) || 0,
+    duration: (data.settings && Number(data.settings.duration)) || 0.8,
+    settings: data.settings || {},
+    windows: []
+  }];
+}
+
+/* Writes the records back; an empty list clears a comment only if it is ours. */
+function mfSaasWrite(layer, items) {
+  if (items.length) { layer.comment = MF_SAAS_TAG + JSON.stringify({ v: 2, items: items }); return; }
+  if (mfStartsWith(String(layer.comment || ""), MF_SAAS_TAG)) { layer.comment = ""; }
+}
+
+function mfSaasWindows(tracks) {
+  var out = [], i;
+  tracks = mfIsArray(tracks) ? tracks : [];
+  for (i = 0; i < tracks.length; i++) {
+    out.push({ prop: String(tracks[i].prop), t0: Number(tracks[i].t0) || 0, t1: Number(tracks[i].t1) || 0 });
+  }
+  return out;
+}
+
+function mfSaasRecord(args, mode, engineMode) {
+  var w = mfSaasWindows(args.tracks), i, lo = null, hi = null, dur;
+  for (i = 0; i < w.length; i++) {
+    lo = lo === null ? w[i].t0 : Math.min(lo, w[i].t0);
+    hi = hi === null ? w[i].t1 : Math.max(hi, w[i].t1);
+  }
+  dur = hi !== null ? hi - lo : ((args.meta && args.meta.settings && Number(args.meta.settings.duration)) || 0.8);
+  return {
+    instanceId: mfSaasNewId(),
+    presetId: String(args.presetId || (args.meta && args.meta.presetId) || ""),
+    presetName: String(args.presetName || "SaaS Element"),
+    mode: mode,
+    engineMode: engineMode,
+    startTime: Math.max(0, Number(args.startTime) || 0),
+    duration: Math.max(0.05, dur),
+    settings: (args.meta && args.meta.settings) || {},
+    windows: w
+  };
+}
+
+/* Every record in the comp, top layer first, in each layer's own order. */
+function mfSaasAll(comp) {
+  var out = [], i, j, layer, items;
+  for (i = 1; i <= comp.numLayers; i++) {
+    layer = comp.layer(i);
+    items = mfSaasRead(layer);
+    for (j = 0; j < items.length; j++) { out.push({ layer: layer, items: items, at: j, item: items[j] }); }
+  }
+  return out;
+}
+
+function mfSaasFind(comp, id) {
+  var all = mfSaasAll(comp), i;
+  for (i = 0; i < all.length; i++) { if (all[i].item.instanceId === id) { all[i].list = all; all[i].pos = i; return all[i]; } }
+  return null;
+}
+
+function mfSaasNeed(comp, id) {
+  var f = mfSaasFind(comp, String(id || ""));
+  if (!f) { throw new Error("That SaaS layer is no longer in this comp"); }
+  if (f.layer.locked) { throw new Error("\"" + f.layer.name + "\" is locked"); }
+  return f;
+}
+
+/* What the panel's timeline list shows for one record. */
+function mfSaasPublic(layer, item) {
+  return {
+    instanceId: item.instanceId,
+    layerIndex: layer.index,
+    layerName: layer.name,
+    presetId: item.presetId,
+    presetName: item.presetName,
+    mode: item.mode,
+    engineMode: item.engineMode,
+    visible: item.mode === "component" ? layer.enabled !== false : true,
+    locked: layer.locked === true,
+    startTime: item.startTime,
+    duration: item.duration,
+    settings: item.settings
+  };
+}
+
+/* The property a track animates, without creating anything. */
+function mfSaasTrackProp(layer, name) {
+  var xform = layer.property("ADBE Transform Group"), fx, blur;
+  if (name === "opacity") { return xform.property("ADBE Opacity"); }
+  if (name === "scale") { return xform.property("ADBE Scale"); }
+  if (name === "positionOffset") { return xform.property("ADBE Position"); }
+  if (name === "rotateX") { return xform.property("ADBE Rotate X"); }
+  if (name === "rotateY") { return xform.property("ADBE Rotate Y"); }
+  if (name === "rotateZ") { return xform.property("ADBE Rotate Z"); }
+  if (name === "blur") {
+    fx = layer.property("ADBE Effect Parade");
+    blur = fx ? fx.property("MF SaaS Blur") : null;
+    return blur ? blur.property(1) : null;
+  }
+  return null;
+}
+
+/* Removes the keyframes a record wrote: only those inside its own time windows. */
+function mfSaasClearWindows(layer, item) {
+  var i, k, w, p, t, removed = 0;
+  for (i = 0; i < item.windows.length; i++) {
+    w = item.windows[i];
+    p = mfSaasTrackProp(layer, w.prop);
+    if (!p || !p.numKeys) { continue; }
+    for (k = p.numKeys; k >= 1; k--) {
+      t = p.keyTime(k);
+      if (t >= w.t0 - 1e-4 && t <= w.t1 + 1e-4) { p.removeKey(k); removed++; }
+    }
+  }
+  return removed;
+}
+
+/* Moves a component layer (and its keys) in time; its records move with it. */
+function mfSaasShift(layer, items, delta) {
+  var i, j;
+  if (!delta) { return; }
+  layer.startTime = layer.startTime + delta;
+  for (i = 0; i < items.length; i++) {
+    items[i].startTime = Math.max(0, items[i].startTime + delta);
+    for (j = 0; j < items[i].windows.length; j++) { items[i].windows[j].t0 += delta; items[i].windows[j].t1 += delta; }
+  }
+}
+
+/* Surface look of a component shape layer, created or updated in place. */
+function mfSaasStyle(layer, args) {
+  var contents, grp, inner, rect, fill, stroke, fx, sh, td, txt;
   var dims = args.dimensions || [720, 420];
   var cols = args.colors || {};
   if (args.layerKind === "text") {
-    layer = comp.layers.addText(String(args.headline || args.presetName || "MotionForge"));
-  } else {
-    layer = comp.layers.addShape();
-    contents = layer.property("ADBE Root Vectors Group");
-    if (contents && contents.canAddProperty("ADBE Vector Group")) {
-      grp = contents.addProperty("ADBE Vector Group");
-      grp.name = "SaaS Surface";
-      rect = grp.property("ADBE Vectors Group").addProperty("ADBE Vector Shape - Rect");
+    txt = layer.property("ADBE Text Properties");
+    if (txt && args.headline) {
+      try { td = txt.property("ADBE Text Document").value; td.text = String(args.headline); txt.property("ADBE Text Document").setValue(td); } catch (et) {}
+    }
+    return;
+  }
+  contents = layer.property("ADBE Root Vectors Group");
+  if (contents) {
+    grp = contents.property("SaaS Surface");
+    if (!grp && contents.canAddProperty("ADBE Vector Group")) { grp = contents.addProperty("ADBE Vector Group"); grp.name = "SaaS Surface"; }
+    if (grp) {
+      inner = grp.property("ADBE Vectors Group");
+      rect = inner.property("ADBE Vector Shape - Rect") || inner.addProperty("ADBE Vector Shape - Rect");
       rect.property("ADBE Vector Rect Size").setValue([dims[0], dims[1]]);
       rect.property("ADBE Vector Rect Roundness").setValue(Number(args.borderRadius) || 14);
-      fill = grp.property("ADBE Vectors Group").addProperty("ADBE Vector Graphic - Fill");
+      fill = inner.property("ADBE Vector Graphic - Fill") || inner.addProperty("ADBE Vector Graphic - Fill");
       if (cols.surface) { fill.property("ADBE Vector Fill Color").setValue(cols.surface); }
-      stroke = grp.property("ADBE Vectors Group").addProperty("ADBE Vector Graphic - Stroke");
+      stroke = inner.property("ADBE Vector Graphic - Stroke") || inner.addProperty("ADBE Vector Graphic - Stroke");
       if (cols.primary) { stroke.property("ADBE Vector Stroke Color").setValue(cols.primary); }
       stroke.property("ADBE Vector Stroke Width").setValue(Number(args.borderWidth) || 1.5);
     }
-    fx = layer.property("ADBE Effect Parade");
-    if (fx && args.shadowSoftness > 0 && fx.canAddProperty("ADBE Drop Shadow")) {
-      sh = fx.addProperty("ADBE Drop Shadow");
-      sh.name = "MF SaaS Shadow";
+  }
+  fx = layer.property("ADBE Effect Parade");
+  if (fx && args.shadowSoftness > 0) {
+    sh = fx.property("MF SaaS Shadow");
+    if (!sh && fx.canAddProperty("ADBE Drop Shadow")) { sh = fx.addProperty("ADBE Drop Shadow"); sh.name = "MF SaaS Shadow"; }
+    if (sh) {
       try {
         sh.property("ADBE Drop Shadow-0002").setValue(90);
         sh.property("ADBE Drop Shadow-0004").setValue(18);
@@ -661,10 +840,21 @@ function mfSaasCreateComponent(comp, args) {
       } catch (esh) {}
     }
   }
-  layer.name = "MF · " + (args.presetName || "SaaS Element");
+}
+
+/* Creates a component layer, animates it and records it. */
+function mfSaasCreateComponent(comp, args) {
+  var layer;
+  if (args.layerKind === "text") {
+    layer = comp.layers.addText(String(args.headline || args.presetName || "MotionForge"));
+  } else {
+    layer = comp.layers.addShape();
+    mfSaasStyle(layer, args);
+  }
+  layer.name = MF_SAAS_NAME + (args.presetName || "SaaS Element");
   layer.inPoint = Math.max(0, Number(args.startTime) || 0);
-  try { layer.comment = "MF_SAAS:" + JSON.stringify(args.meta || {}); } catch (ec) {}
   mfSaasApplyTracks(layer, args);
+  mfSaasWrite(layer, [mfSaasRecord(args, "component", "procedural")]);
   return layer;
 }
 
@@ -677,7 +867,7 @@ function mfApplySaasPreset(args) {
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   return mfWithUndo("SaaS " + (args.presetName || "Preset"), function (comp) {
-    var created = [], applied = 0, skipped = [], i, layer, targets = [];
+    var created = [], applied = 0, skipped = [], i, layer, targets = [], items, rec, first = null;
     if (args.mode === "modifier") {
       if (args.targetLayerIndex >= 1 && args.targetLayerIndex <= comp.numLayers) {
         targets.push(comp.layer(args.targetLayerIndex));
@@ -690,32 +880,248 @@ function mfApplySaasPreset(args) {
         if (layer.locked) { skipped.push({ name: layer.name, reason: "layer is locked" }); continue; }
         try {
           mfSaasApplyTracks(layer, args);
-          try { layer.comment = "MF_SAAS:" + JSON.stringify(args.meta || {}); } catch (ec2) {}
+          items = mfSaasRead(layer);
+          rec = mfSaasRecord(args, "modifier", "procedural");
+          items.push(rec);
+          mfSaasWrite(layer, items);
+          if (!first) { first = mfSaasPublic(layer, rec); }
           applied++;
         } catch (el) {
           skipped.push({ name: layer.name, reason: mfErr(el) });
         }
       }
-      return { mode: "modifier", applied: applied, skipped: skipped, created: created };
+      return { mode: "modifier", applied: applied, skipped: skipped, created: created, instance: first };
     }
     layer = mfSaasCreateComponent(comp, args);
     created.push({ index: layer.index, name: layer.name });
-    return { mode: "component", applied: 1, skipped: skipped, created: created };
+    return { mode: "component", applied: 1, skipped: skipped, created: created, instance: mfSaasPublic(layer, mfSaasRead(layer)[0]) };
   });
 }
 
+/*
+ * args: { instanceId, layerIndex? }
+ * A component's layer is deleted. A modifier removes only the keyframes it
+ * wrote and its record; the layer it animated stays. Without an instanceId,
+ * layerIndex must name a layer MotionForge created.
+ */
 function mfRemoveSaasLayer(args) {
   
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   return mfWithUndo("Remove SaaS Layer", function (comp) {
-    var idx = Number(args.layerIndex) || 0;
+    var f, idx, layer, items, i;
+    if (args.instanceId) {
+      f = mfSaasNeed(comp, args.instanceId);
+      if (f.item.mode === "component") { f.layer.remove(); return { removed: 1, mode: "component" }; }
+      mfSaasClearWindows(f.layer, f.item);
+      f.items.splice(f.at, 1);
+      mfSaasWrite(f.layer, f.items);
+      return { removed: 1, mode: "modifier" };
+    }
+    idx = Number(args.layerIndex) || 0;
     if (idx < 1 || idx > comp.numLayers) { throw new Error("Layer no longer exists."); }
-    var layer = comp.layer(idx);
+    layer = comp.layer(idx);
     if (layer.locked) { throw new Error("Layer is locked."); }
-    layer.remove();
-    return { removed: 1 };
+    items = mfSaasRead(layer);
+    for (i = 0; i < items.length; i++) {
+      if (items[i].mode === "component") { layer.remove(); return { removed: 1, mode: "component" }; }
+    }
+    throw new Error("\"" + layer.name + "\" was not made by MotionForge, so it was left alone");
   });
+}
+
+/* args: { instanceId }. Shows or hides a component layer (its eye switch). */
+function mfToggleSaasLayer(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  return mfWithUndo("Toggle SaaS Layer", function (comp) {
+    var f = mfSaasNeed(comp, args.instanceId);
+    if (f.item.mode !== "component") {
+      throw new Error("A modifier animates \"" + f.layer.name + "\"; hide that layer or remove the modifier instead");
+    }
+    f.layer.enabled = f.layer.enabled === false;
+    return { visible: f.layer.enabled };
+  });
+}
+
+/*
+ * args: { instanceId, delta: -1 | 1 }. One step up or down the timeline list.
+ * Two records on one layer swap places; a component layer moves above or
+ * below the next SaaS layer in the stack. A modifier stays on its layer.
+ */
+function mfReorderSaasLayer(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  return mfWithUndo("Reorder SaaS Layer", function (comp) {
+    var f = mfSaasNeed(comp, args.instanceId), step = Number(args.delta) < 0 ? -1 : 1, other, tmp;
+    other = f.list[f.pos + step];
+    if (!other) { return { reordered: false }; }
+    if (other.layer === f.layer) {
+      tmp = f.items[f.at];
+      f.items[f.at] = f.items[other.at];
+      f.items[other.at] = tmp;
+      mfSaasWrite(f.layer, f.items);
+      return { reordered: true };
+    }
+    if (f.item.mode !== "component") { throw new Error("A modifier stays on \"" + f.layer.name + "\"; move that layer in the Timeline instead"); }
+    if (step < 0) { f.layer.moveBefore(other.layer); } else { f.layer.moveAfter(other.layer); }
+    return { reordered: true };
+  });
+}
+
+/* args: { instanceId }. Copies a component layer 0.45 s later, with new record ids. */
+function mfDuplicateSaasLayer(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  return mfWithUndo("Duplicate SaaS Layer", function (comp) {
+    var f = mfSaasNeed(comp, args.instanceId), dup, items, i, start, delta;
+    if (f.item.mode !== "component") {
+      throw new Error("A modifier's keyframes would collide on \"" + f.layer.name + "\"; apply the preset to another layer instead");
+    }
+    dup = f.layer.duplicate();
+    dup.name = f.layer.name + " Copy";
+    items = mfSaasRead(dup);
+    for (i = 0; i < items.length; i++) { items[i].instanceId = mfSaasNewId(); }
+    start = Math.max(0, Math.min(comp.duration - 0.5, f.item.startTime + 0.45));
+    delta = start - f.item.startTime;
+    mfSaasShift(dup, items, delta);
+    mfSaasWrite(dup, items);
+    for (i = 0; i < items.length; i++) {
+      if (items[i].mode === "component") { return { duplicated: 1, instance: mfSaasPublic(dup, items[i]) }; }
+    }
+    return { duplicated: 1, instance: null };
+  });
+}
+
+/*
+ * args: { instanceId, settings?, startTime?, tracks?, threeD?, motionBlur?,
+ *         dimensions?, colors?, borderRadius?, borderWidth?, shadowSoftness?,
+ *         layerKind?, headline? }  (the panel's apply payload for this preset)
+ * With tracks: the record's old keyframes are replaced by the new ones.
+ * Without: a component moves to startTime. Settings are always stored.
+ */
+function mfUpdateSaasLayer(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  return mfWithUndo("Update SaaS Layer", function (comp) {
+    var f = mfSaasNeed(comp, args.instanceId), rec = f.item, dur;
+    if (mfIsArray(args.tracks)) {
+      mfSaasClearWindows(f.layer, rec);
+      mfSaasApplyTracks(f.layer, args);
+      rec.windows = mfSaasWindows(args.tracks);
+      dur = mfSaasRecord(args, rec.mode, rec.engineMode);
+      rec.duration = dur.duration;
+      if (args.startTime != null) { rec.startTime = Math.max(0, Number(args.startTime) || 0); }
+      if (rec.mode === "component" && rec.engineMode !== "import-aep") { mfSaasStyle(f.layer, args); }
+    } else if (args.startTime != null && rec.mode === "component") {
+      mfSaasShift(f.layer, [rec], Math.max(0, Number(args.startTime) || 0) - rec.startTime);
+    }
+    if (args.settings && typeof args.settings === "object") {
+      rec.settings = args.settings;
+      if (!mfIsArray(args.tracks) && Number(args.settings.duration) > 0) { rec.duration = Number(args.settings.duration); }
+    }
+    mfSaasWrite(f.layer, f.items);
+    return { updated: 1, instance: mfSaasPublic(f.layer, rec) };
+  });
+}
+
+/*
+ * args: { gap }. Lays the component layers out one after another, in list
+ * order, and lengthens the comp if they run past its end. Modifiers stay
+ * where they are, because they belong to the layer they animate.
+ */
+function mfAutoSequenceSaas(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  return mfWithUndo("Auto-sequence SaaS Layers", function (comp) {
+    var all = mfSaasAll(comp), gap = Math.max(0.05, Number(args.gap) || 0.35), cursor = 0, n = 0, skipped = [], i, e, target;
+    for (i = 0; i < all.length; i++) {
+      e = all[i];
+      if (e.item.mode !== "component") { skipped.push({ name: e.item.presetName, reason: "modifier stays on its layer" }); continue; }
+      if (e.layer.locked) { skipped.push({ name: e.layer.name, reason: "layer is locked" }); continue; }
+      target = Math.round(cursor * 100) / 100;
+      mfSaasShift(e.layer, [e.item], target - e.item.startTime);
+      mfSaasWrite(e.layer, e.items);
+      cursor = target + Math.max(0.4, e.item.duration * 0.65) + gap;
+      n++;
+    }
+    if (n && cursor + 1.5 > comp.duration) { comp.duration = Math.ceil(cursor + 1.5); }
+    return { sequenced: n, duration: comp.duration, skipped: skipped };
+  });
+}
+
+/* Deletes every component layer and every modifier's keyframes; your own layers stay. */
+function mfClearSaasLayers(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  return mfWithUndo("Clear SaaS Layers", function (comp) {
+    var i, j, layer, items, keep, component, removed = 0, skipped = [];
+    for (i = comp.numLayers; i >= 1; i--) {
+      layer = comp.layer(i);
+      items = mfSaasRead(layer);
+      if (!items.length) { continue; }
+      if (layer.locked) { skipped.push({ name: layer.name, reason: "layer is locked" }); continue; }
+      component = false;
+      for (j = 0; j < items.length; j++) { if (items[j].mode === "component") { component = true; } }
+      if (component) { layer.remove(); removed += items.length; continue; }
+      keep = [];
+      for (j = 0; j < items.length; j++) { mfSaasClearWindows(layer, items[j]); removed++; }
+      mfSaasWrite(layer, keep);
+    }
+    return { cleared: removed > 0, removed: removed, skipped: skipped };
+  });
+}
+
+/* args: { name?, width?, height?, fps?, duration? }, clamped like the preview. */
+function mfUpdateCompSettings(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  return mfWithUndo("Comp Settings", function (comp) {
+    if (args.name) { comp.name = String(args.name).substr(0, 60); }
+    if (args.width) { comp.width = Math.round(Math.max(320, Math.min(30000, Number(args.width) || 320))); }
+    if (args.height) { comp.height = Math.round(Math.max(320, Math.min(30000, Number(args.height) || 320))); }
+    if (args.fps) { comp.frameRate = Math.max(12, Math.min(120, Number(args.fps) || 30)); }
+    if (args.duration) { comp.duration = Math.max(2, Math.min(120, Number(args.duration) || 10)); }
+    return { name: comp.name, width: comp.width, height: comp.height, fps: comp.frameRate, duration: comp.duration };
+  });
+}
+
+/* args: { time }. Moves the comp's playhead; not an undo step. */
+function mfSetCompTime(args) {
+  var comp;
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  comp = mfActiveComp();
+  if (!comp) { return mfFail("Open a composition first."); }
+  try {
+    comp.time = Math.max(0, Math.min(comp.duration, Number(args.time) || 0));
+    return mfOk({ time: comp.time });
+  } catch (e2) {
+    return mfFail(mfErr(e2));
+  }
+}
+
+/*
+ * Undo and Redo stay with After Effects (Edit > Undo, Ctrl/Cmd+Z): every
+ * MotionForge action is already one undo step there, and scripts cannot
+ * press Undo reliably (the menu item's name changes with each action and
+ * language). These answer so the panel can say so.
+ */
+function mfUndo() {
+  try { mfAssertHost(); } catch (eHost) { return mfFail(mfErr(eHost)); }
+  return mfFail("Use Edit > Undo in After Effects: each MotionForge action is one undo step.");
+}
+
+function mfRedo() {
+  try { mfAssertHost(); } catch (eHost) { return mfFail(mfErr(eHost)); }
+  return mfFail("Use Edit > Redo in After Effects: each MotionForge action is one undo step.");
 }
 
 /*
@@ -823,6 +1229,15 @@ function mfFindFirstCompInFolder(folder) {
  * avoids duplicate imports when reused, drops the master comp at comp.time with scale-to-fit,
  * and falls back smoothly to procedural component creation if the .aep asset is not on disk.
  */
+/* Records an imported .aep precomp layer as a component. */
+function mfSaasImported(layer, args) {
+  var rec = mfSaasRecord(args, "component", "import-aep");
+  rec.windows = [];
+  rec.startTime = layer.startTime;
+  mfSaasWrite(layer, [rec]);
+  return rec;
+}
+
 function mfImportSaasAep(args) {
   
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
@@ -877,7 +1292,8 @@ function mfImportSaasAep(args) {
         reused: !!existingFolder,
         applied: 1,
         created: [{ index: added.index, name: added.name }],
-        skipped: []
+        skipped: [],
+        instance: mfSaasPublic(added, mfSaasImported(added, args))
       };
     }
     var fallback = mfSaasCreateComponent(comp, args);
@@ -886,7 +1302,8 @@ function mfImportSaasAep(args) {
       reused: false,
       applied: 1,
       created: [{ index: fallback.index, name: fallback.name }],
-      skipped: []
+      skipped: [],
+      instance: mfSaasPublic(fallback, mfSaasRead(fallback)[0])
     };
   });
 }
@@ -1532,6 +1949,16 @@ module.exports = {
   mfApplyEase: mfApplyEase,
   mfApplySaasPreset: mfApplySaasPreset,
   mfRemoveSaasLayer: mfRemoveSaasLayer,
+  mfToggleSaasLayer: mfToggleSaasLayer,
+  mfReorderSaasLayer: mfReorderSaasLayer,
+  mfDuplicateSaasLayer: mfDuplicateSaasLayer,
+  mfUpdateSaasLayer: mfUpdateSaasLayer,
+  mfAutoSequenceSaas: mfAutoSequenceSaas,
+  mfClearSaasLayers: mfClearSaasLayers,
+  mfUpdateCompSettings: mfUpdateCompSettings,
+  mfSetCompTime: mfSetCompTime,
+  mfUndo: mfUndo,
+  mfRedo: mfRedo,
   mfBuildAeProject: mfBuildAeProject,
   mfImportSaasAep: mfImportSaasAep,
   mfApplyBrandKitAll: mfApplyBrandKitAll,

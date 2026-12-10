@@ -123,6 +123,16 @@ UXP plugin only (After Effects 2026):
 26. [ ] Export… and Import… open the system file dialogs; a saved preset is still there after restarting After Effects.
 27. [ ] Item 19 (brightness) recolours the panel.
 
+SaaS Kit timeline (CEP panel, then UXP):
+
+28. [ ] Drop two components and one modifier on a layer of your own → the Timeline Stack lists all three; the modifier shows "Mod".
+29. [ ] Change a slider in the inspector of a dropped item → its keyframes update about a third of a second after you stop; Edit > Undo goes back one step.
+30. [ ] Row buttons on a component: hide, move up and down, duplicate (a copy appears 0.45 s later), remove. On a modifier, hide and duplicate explain why they don't apply.
+31. [ ] Remove the modifier → your layer stays, with your own keyframes; only the modifier's keyframes go.
+32. [ ] Auto-Sequence → components play one after another; the comp grows if needed; the modifier stays put.
+33. [ ] Clear → MotionForge's layers are gone, your layer and its keyframes remain; Edit > Undo brings everything back.
+34. [ ] Change the comp size, frame rate or name in the panel → the active comp changes; dragging the stage scrubber moves the After Effects playhead.
+
 ## How it is built
 
 ```
@@ -187,6 +197,24 @@ the same folder in UXP Developer Tool and use **Package** to make a `.ccx`.
   brand kit and anchor-point code, which had fallen behind.
 - Every host test now runs against both hosts, and a test checks that both
   give the same answer to every host call.
+- **SaaS Kit timeline works in After Effects.** The panel called ten host
+  functions that existed only in the browser preview, so in After Effects its
+  Timeline Stack stayed empty and hide, reorder, duplicate, live update,
+  Auto-Sequence, Clear and the comp settings did nothing or failed silently.
+  They now exist in both hosts:
+  - Each dropped item is recorded in its layer's comment (`MF_SAAS:`), with
+    the time windows its keyframes cover. Several modifiers can share one
+    layer; before, a second one overwrote the first.
+  - Removing a modifier deletes only its own keyframes, never the layer or
+    your keyframes. Removing by layer number refuses any layer MotionForge
+    did not create (before, it deleted whatever layer had that number).
+  - Hide, reorder and duplicate work on component layers; on a modifier they
+    say why not. Live updates rewrite the item's keyframes as one undo step.
+  - Undo and Redo point to Edit > Undo in After Effects, which already holds
+    each MotionForge action as one step.
+  - Row buttons and Auto-Sequence now show the host's error instead of
+    failing silently.
+  - A test checks that every host function the panel calls exists.
 
 ## Known limits in 0.2.1
 
