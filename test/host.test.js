@@ -9,16 +9,24 @@ const rig = require("../core/rig.js");
 const spring = require("../core/spring.js");
 
 const HOST = fs.readFileSync(path.join(__dirname, "../host/hostscript.jsx"), "utf8");
+/*
+ * The same scenarios run against both hosts: hostscript.jsx (CEP, this file)
+ * and the generated host/aehost.js (UXP, via test/host-uxp.test.js, which
+ * sets MF_HOST_KIND=uxp). Tests of CEP-only details run for CEP only.
+ */
+const KIND = process.env.MF_HOST_KIND === "uxp" ? "uxp" : "cep";
+const UXP = fs.readFileSync(path.join(__dirname, "../host/aehost.js"), "utf8");
+const cepOnly = KIND === "cep" ? test : test.skip;
 
-test("host script has no raw line/paragraph separators (they end ES3 regex and string literals)", () => {
+cepOnly("host script has no raw line/paragraph separators (they end ES3 regex and string literals)", () => {
   assert.ok(!HOST.includes("\u2028") && !HOST.includes("\u2029"));
 });
 
-test("host script is valid ES3 (ExtendScript)", () => {
+cepOnly("host script is valid ES3 (ExtendScript)", () => {
   assert.doesNotThrow(() => acorn.parse(HOST, { ecmaVersion: 3 }));
 });
 
-test("host script avoids ES5 array helpers ExtendScript lacks", () => {
+cepOnly("host script avoids ES5 array helpers ExtendScript lacks", () => {
   const code = HOST.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
   assert.ok(!/\bJSON\./.test(code), "uses the JSON global");
   for (const m of [".map(", ".forEach(", ".filter(", ".indexOf(", ".some(", ".every(", ".reduce(", "Object.keys", ".trim("]) {
@@ -34,7 +42,7 @@ test("host script avoids ES5 array helpers ExtendScript lacks", () => {
 
 /* ---------- A mock of the After Effects scripting DOM ---------- */
 
-function makeAE() {
+function makeAE(kind = KIND, opts = {}) {
   const PropertyType = { PROPERTY: 6212, INDEXED_GROUP: 6213, NAMED_GROUP: 6214 };
   const PropertyValueType = {
     NO_VALUE: 6412, ThreeD_SPATIAL: 6413, ThreeD: 6414, TwoD_SPATIAL: 6415, TwoD: 6416, OneD: 6417,
@@ -50,6 +58,10 @@ function makeAE() {
   function CameraLayer() {}
   function LightLayer() {}
   function SolidSource() {}
+  function FolderItem() {}
+  /* ExtendScript File: only paths in existingFiles exist. */
+  const existingFiles = new Set();
+  function File(p) { this.fsName = String(p); this.exists = existingFiles.has(this.fsName); }
 
   function addChild(g, c) {
     g.children.push(c);
@@ -129,29 +141,59 @@ function makeAE() {
   }
 
   const comp = Object.create(CompItem.prototype);
-  Object.assign(comp, { name: "Comp 1", frameRate: 30, frameDuration: 1 / 30, duration: 10, time: 0, layers: [], selectedLayers: [] });
+  Object.assign(comp, { name: "Comp 1", width: 1920, height: 1080, pixelAspect: 1, frameRate: 30, frameDuration: 1 / 30, duration: 10, time: 0, layers: [], selectedLayers: [] });
   comp.layer = (i) => comp.layers[i - 1];
   Object.defineProperty(comp, "numLayers", { get: () => comp.layers.length });
+  /* New shape layers: a Position to animate and an Effects group; no shape contents. */
+  const addShape = () => {
+    const L = layer(comp.layers.length + 1, "Shape Layer", ShapeLayer,
+      [prop("Position", { matchName: "ADBE Position", dims: 2, spatial: true, keys: [{ t: 0, v: [960, 540] }] })]);
+    comp.layers.push(L);
+    return L;
+  };
+  let layerList = comp.layers;
+  Object.defineProperty(comp, "layers", { get: () => layerList, set: (v) => { layerList = v; v.addShape = addShape; } });
+  comp.layers = layerList;
+
+  /* Project panel: folders only. */
+  const projectItems = [];
+  const items = {
+    addFolder(name) {
+      const f = Object.create(FolderItem.prototype);
+      Object.assign(f, { name, parentFolder: null, item: () => null });
+      Object.defineProperty(f, "numItems", { get: () => 0 });
+      projectItems.push(f);
+      return f;
+    }
+  };
 
   const app = {
     version: "24.0.0",
-    project: { activeItem: comp },
+    project: { activeItem: comp, items, get numItems() { return projectItems.length; }, item: (i) => projectItems[i - 1] },
     beginUndoGroup(n) { log.undoOpen++; log.undoGroups.push(n); },
     endUndoGroup() { log.undoOpen--; }
   };
 
-  const ctx = { app, CompItem, TextLayer, ShapeLayer, CameraLayer, LightLayer, SolidSource, KeyframeEase, PropertyType, PropertyValueType, KeyframeInterpolationType };
+  const ctx = { app, CompItem, FolderItem, ...(opts.noFile ? {} : { File }), TextLayer, ShapeLayer, CameraLayer, LightLayer, SolidSource, KeyframeEase, PropertyType, PropertyValueType, KeyframeInterpolationType };
   vm.createContext(ctx);
-  vm.runInContext(HOST, ctx);
-  return { ctx, comp, log, layer, prop, group, ShapeLayer, TextLayer, KIT: KeyframeInterpolationType, KeyframeEase };
+  if (kind === "uxp") {
+    ctx.module = { exports: {} };
+    ctx.require = () => { throw new Error("no aftereffects module in tests"); }; // falls back to the globals above
+    vm.runInContext(UXP, ctx);
+  } else {
+    vm.runInContext(HOST, ctx);
+  }
+  return { kind, ctx, comp, log, layer, prop, group, projectItems, existingFiles, ShapeLayer, TextLayer, KIT: KeyframeInterpolationType, KeyframeEase };
 }
 
 /* Calls a host function the way the panel does and returns the parsed envelope. */
-const call = (ae, fn, args) => JSON.parse(ae.ctx[fn](args === undefined ? "" : encodeURIComponent(JSON.stringify(args))));
+const call = (ae, fn, args) => (ae.kind === "uxp"
+  ? JSON.parse(JSON.stringify(ae.ctx.module.exports[fn](args === undefined ? undefined : JSON.parse(JSON.stringify(args)))))
+  : JSON.parse(ae.ctx[fn](args === undefined ? "" : encodeURIComponent(JSON.stringify(args)))));
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
-function scene() {
-  const ae = makeAE();
+function scene(kind = KIND) {
+  const ae = makeAE(kind);
   const pos = ae.prop("Position", { matchName: "ADBE Position", dims: 2, spatial: true,
     keys: [{ t: 0, v: [100, 100] }, { t: 1, v: [500, 300] }], selectedKeys: [1, 2] });
   const op = ae.prop("Opacity", { matchName: "ADBE Opacity", keys: [{ t: 0, v: 0 }], selectedKeys: [] });
@@ -179,9 +221,13 @@ test("every call returns { ok, data } or { ok:false, error }", () => {
   const { ae } = scene();
   const ping = call(ae, "mfPing");
   assert.deepEqual(plain(ping), { ok: true, data: { version: "0.2.1", appVersion: "24.0.0" } });
-  const bad = JSON.parse(ae.ctx.mfApplySpring(encodeURIComponent("{not json")));
-  assert.equal(bad.ok, false);
-  assert.match(bad.error, /could not read/);
+  if (KIND === "cep") {
+    const bad = JSON.parse(ae.ctx.mfApplySpring(encodeURIComponent("{not json")));
+    assert.equal(bad.ok, false);
+    assert.match(bad.error, /could not read/);
+  } else {
+    assert.equal(call(ae, "mfApplySpring", undefined).ok, false, "no args is a plain failure, not a throw");
+  }
   assert.equal(ae.log.undoOpen, 0);
 });
 
@@ -461,11 +507,75 @@ test("apply ease skips roving keys, wrong dimensions and refusals per key, and c
   assert.equal(ae.log.undoOpen, 0);
 });
 
-test("JSON from the panel survives quotes, unicode and newlines; code is rejected", () => {
+cepOnly("JSON from the panel survives quotes, unicode and newlines; code is rejected", () => {
   const { ae } = scene();
   const r = JSON.parse(ae.ctx.MFJSON.stringify({ s: 'a "quoted"\nline   é', n: [1.5, -2e-7, null, Infinity] }));
   assert.equal(r.s, 'a "quoted"\nline   é');
   assert.deepEqual(r.n, [1.5, -2e-7, null, null]);
   assert.deepEqual(plain(ae.ctx.MFJSON.parse('{"a":[1,2,{"b":"x\\"y"}]}')), { a: [1, 2, { b: 'x"y' }] });
   assert.throws(() => ae.ctx.MFJSON.parse('{"a": alert(1)}'));
+});
+
+/* ---------- Every RPC: always an envelope, never a throw, undo always closed ---------- */
+
+const RPC_SAMPLES = {
+  mfApplySaasPreset: { presetId: "card-rise", presetName: "Card rise", tracks: [], meta: { id: "x" } },
+  mfRemoveSaasLayer: { instanceId: "missing" },
+  mfBuildAeProject: { name: "Demo", width: 1920, height: 1080, fps: 30, duration: 5 },
+  mfImportSaasAep: { presetId: "card-rise", presetName: "Card rise", aepPath: "/nowhere/card.aep", tracks: [] },
+  mfApplyBrandKitAll: { colors: ["#ff0000"] },
+  mfExportSelectedAep: { reduceProject: false },
+  mfApplyExpression: { targets: [], expression: "wiggle(2, 10)" },
+  mfRemoveExpression: { targets: [] },
+  mfComposerApply: { beats: [], accents: [] },
+  mfMoveAnchorPoint: { where: "center" },
+  mfShiftLayers: { delta: 0.5 }
+};
+const RPC_NAMES = ["mfPing", "mfGetSelection", "mfApplySpring", "mfRemoveSpring", "mfBakeSpring", "mfApplyEase",
+  "mfAnalyzeProjectColors", "mfComposerRemove"].concat(Object.keys(RPC_SAMPLES));
+
+test("every host function answers with an envelope, never throws, and closes its undo group", () => {
+  for (const fn of RPC_NAMES) {
+    const { ae } = rpcScene(KIND);
+    let r;
+    assert.doesNotThrow(() => { r = call(ae, fn, RPC_SAMPLES[fn] || {}); }, fn);
+    assert.equal(typeof r.ok, "boolean", fn + " returns { ok }");
+    if (!r.ok) { assert.equal(typeof r.error, "string", fn + " explains a failure"); }
+    assert.equal(ae.log.undoOpen, 0, fn + " leaves no undo group open");
+  }
+});
+
+function rpcScene(kind) {
+  const sc = scene(kind);
+  sc.ae.ctx.app.project.saveWithDialog = () => false;
+  return sc;
+}
+
+cepOnly("CEP and UXP hosts give the same answer to every RPC", () => {
+  for (const fn of RPC_NAMES) {
+    /* Error text quotes the failing source, which reads AE.app in the UXP port. */
+    const same = (r) => (r.ok ? r : { ok: false, error: r.error.replace(/\bAE\./g, "") });
+    assert.deepEqual(same(call(rpcScene("uxp").ae, fn, RPC_SAMPLES[fn] || {})), same(call(rpcScene("cep").ae, fn, RPC_SAMPLES[fn] || {})), fn);
+  }
+});
+
+test("SaaS import with no .aep on disk reuses the asset folder and builds the element itself", () => {
+  const { ae } = scene();
+  const r1 = call(ae, "mfImportSaasAep", RPC_SAMPLES.mfImportSaasAep);
+  assert.equal(r1.ok, true, r1.error);
+  assert.equal(r1.data.mode, "procedural-fallback");
+  assert.equal(ae.comp.layers.length, 2, "one new layer");
+  assert.equal(ae.comp.layers[1].name, "MF · Card rise");
+  assert.deepEqual(ae.projectItems.map((f) => f.name), ["_SaaS_Kit_Assets"]);
+  call(ae, "mfImportSaasAep", RPC_SAMPLES.mfImportSaasAep);
+  assert.deepEqual(ae.projectItems.map((f) => f.name), ["_SaaS_Kit_Assets"], "asset folder reused, not duplicated");
+  assert.equal(ae.log.undoOpen, 0);
+});
+
+test("UXP without ExtendScript's File still imports: the missing file takes the procedural fallback", { skip: KIND !== "uxp" }, () => {
+  const ae = makeAE("uxp", { noFile: true });
+  const r = call(ae, "mfImportSaasAep", RPC_SAMPLES.mfImportSaasAep);
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.data.mode, "procedural-fallback");
+  assert.equal(ae.comp.layers.length, 1);
 });

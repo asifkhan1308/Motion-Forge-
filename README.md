@@ -134,13 +134,14 @@ core/                  pure JavaScript, no After Effects calls
   sequence.js          seeded random and stagger timing (used by the Sequence studio next)
   presets.js           preset schema v1, validation, import/export
   rig.js               builds the spring expression from spring.js itself
-host/hostscript.jsx    the only code that touches the project under CEP (ExtendScript, ES3)
-host/aehost.js         the same functions for UXP, called directly instead of through evalScript
+host/hostscript.jsx    the only code that touches the project (ExtendScript, ES3); edit this one
+host/aehost.js         GENERATED from hostscript.jsx for UXP (npm run gen:uxp); do not edit
 panel/                 UI shell and studios (Springs, Curves, Library)
   js/host.js           MF.host: the one bridge studios use; picks a backend at load
   js/backends/         cep.js, uxp.js, preview.js: everything runtime-specific
-test/                  88 automated tests: npm install && npm test
+test/                  automated tests: npm install && npm test
 scripts/build.js       npm run build -> clean dist/ ready for ZXP signing or UXP packaging
+scripts/gen-aehost.js  writes host/aehost.js from host/hostscript.jsx
 ```
 
 Studios never name CEP or UXP APIs; they call `MF.host` (project calls, theme,
@@ -178,8 +179,14 @@ the same folder in UXP Developer Tool and use **Package** to make a `.ccx`.
   sliders made for the failed rig are removed.
 - **Re-apply over a 0.1 rig:** the rig moves to its own named sliders and the
   shared `MF Spring …` sliders are removed once nothing reads them.
-- A test now fails if the UXP host (`aehost.js`) and the CEP host
-  (`hostscript.jsx`) drift apart.
+- **One host source.** `host/aehost.js` (UXP) is now generated from
+  `host/hostscript.jsx` (CEP) by `npm run gen:uxp`, so the two cannot drift:
+  edit `hostscript.jsx`, regenerate, commit both. Tests and the build fail
+  if `aehost.js` is stale. This brought the UXP host up to date with the
+  SaaS Kit import (asset-folder reuse), Composer accents, project build,
+  brand kit and anchor-point code, which had fallen behind.
+- Every host test now runs against both hosts, and a test checks that both
+  give the same answer to every host call.
 
 ## Known limits in 0.2.1
 

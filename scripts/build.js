@@ -44,6 +44,9 @@ try { require("acorn").parse(read("host/hostscript.jsx"), { ecmaVersion: 3 }); }
 catch (e) { fail("host/hostscript.jsx is not valid ES3: " + e.message); }
 try { require("acorn").parse(read("host/aehost.js"), { ecmaVersion: 2020 }); }
 catch (e) { fail("host/aehost.js does not parse: " + e.message); }
+if (read("host/aehost.js") !== require("./gen-aehost.js").generate()) {
+  fail("host/aehost.js is out of date with host/hostscript.jsx: run npm run gen:uxp");
+}
 
 /* ---------- Copy ---------- */
 const OUT = path.join(ROOT, "dist", "MotionForge-" + VERSION);
