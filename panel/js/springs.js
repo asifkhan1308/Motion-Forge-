@@ -182,7 +182,8 @@
       busy(true);
       MF.host.call("mfApplySpring", {
         targets: MF.rig.applyPayload(t, phys, velocity),
-        replaceExpressions: replace
+        replaceExpressions: replace,
+        legacyNames: MF.rig.LEGACY_SLIDERS
       }).then(function (r) {
         MF.ui.toast(MF.ui.report("Spring applied to", r.applied, "property", "properties", r.skipped), r.skipped.length ? "warn" : "ok");
       }).catch(function (e) { MF.ui.toast(e.message, "bad"); })

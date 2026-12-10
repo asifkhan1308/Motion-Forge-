@@ -1,6 +1,6 @@
 {
   "name": "motionforge",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "MotionForge for After Effects",
   "scripts": {

@@ -25,7 +25,7 @@ function runRig(keys, sliders, now, names = NAMES, expr = rig.springExpression(n
     key: (i) => ({ time: keys[i - 1].t, value: keys[i - 1].v }),
     effect: (name) => {
       if (!(name in map)) throw new Error(`Missing slider: ${name}`);
-      return (prop) => { assert.equal(prop, "Slider"); return { value: map[name] }; };
+      return (prop) => { assert.equal(prop, 1, "slider read by index, not by its English name"); return { value: map[name] }; };
     },
     Math
   };

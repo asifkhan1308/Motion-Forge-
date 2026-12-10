@@ -9,6 +9,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
 const path = require("node:path");
+const fs = require("node:fs");
 const rig = require("../core/rig.js");
 const spring = require("../core/spring.js");
 
@@ -177,4 +178,19 @@ test("aehost: missing targets fail with a plain-language reason", () => {
   const r = aehost.mfApplySpring({ targets: [] });
   assert.equal(r.ok, false);
   assert.equal(r.error, "Select keyframed properties to spring.");
+});
+
+/* The UXP port must not drift from the CEP host script: compare the write functions line by line. */
+test("aehost.js and hostscript.jsx carry the same spring and curve logic", () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, "../host", f), "utf8");
+  const norm = (src) => src.slice(src.indexOf("function mfLabel"))
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/module\.exports[\s\S]*$/, "")
+    .split("\n").map((l) => l.trim())
+    .filter((l) => l && !/^var args;$|mfArgs\(encoded\)|mfAssertHost\(\)/.test(l))
+    .map((l) => l.replace(/\(encoded\)/g, "(args)").replace(/!args \|\| /g, "").replace(/\bAE\./g, "")
+      .replace(/\s*\/\*.*\*\/\s*$/, ""))
+    .map((l) => (/^var (baked|i, t, layer|times)/.test(l) ? "" : l)) // bake declares the same vars in a different order
+    .filter(Boolean);
+  assert.deepEqual(norm(read("aehost.js")), norm(read("hostscript.jsx")));
 });
