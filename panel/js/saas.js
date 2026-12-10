@@ -180,17 +180,41 @@
       syncActiveInstance(true);
     }
 
+    /* Changes the active comp (one undo step in After Effects). No comp open is fine: the spec still names the next build. */
+    function updateComp(changes) {
+      MF.host.call("mfUpdateCompSettings", changes).then(function () { ctx.refresh(); }).catch(function (e) {
+        if (MF.host.kind !== "preview" && !/open a composition/i.test(e.message)) { MF.ui.toast(e.message, "bad"); }
+      });
+    }
+
     var syncTimer = null;
     function syncActiveInstance(silentUndo) {
-      if (!state.activeInstanceId || MF.host.kind !== "preview") { return; }
+      if (!state.activeInstanceId) { return; }
+      var live = MF.host.kind !== "preview";
       clearTimeout(syncTimer);
+      /* In After Effects each update rewrites keyframes and is one undo step, so wait for the slider to settle. */
       syncTimer = setTimeout(function () {
-        MF.host.call("mfUpdateSaasLayer", {
-          instanceId: state.activeInstanceId,
-          settings: state.settings,
-          silentUndo: !!silentUndo
-        }).then(function () { ctx.refresh(); }).catch(function () {});
-      }, 60);
+        var args = { instanceId: state.activeInstanceId, settings: state.settings, silentUndo: !!silentUndo };
+        if (live) {
+          var sel = ctx.selection();
+          var inst = ((sel && sel.saasLayers) || []).filter(function (x) { return x.instanceId === state.activeInstanceId; })[0];
+          var preset = inst && S.getPreset(inst.presetId, customPresets);
+          if (!inst || !preset) { return; }
+          /* The stored start already includes the old delay; rebuild from the drop time. */
+          var oldDelay = Math.max(0, Number(inst.settings && inst.settings.delay) || 0);
+          args = S.buildApplyPayload(preset, state.settings, {
+            mode: inst.mode,
+            startTime: Math.max(0, (inst.startTime || 0) - oldDelay),
+            includeSFX: state.includeSFX,
+            targetLayerIndex: inst.mode === "modifier" ? inst.layerIndex : null
+          });
+          args.instanceId = inst.instanceId;
+          args.settings = state.settings;
+        }
+        MF.host.call("mfUpdateSaasLayer", args).then(function () { ctx.refresh(); }).catch(function (e) {
+          if (live) { MF.ui.toast(e.message, "bad"); }
+        });
+      }, live ? 300 : 60);
     }
 
     /* ---------- Global Brand Kit Sync All ---------- */
@@ -879,9 +903,7 @@
         if (cp) {
           state.compSpec.width = cp.width;
           state.compSpec.height = cp.height;
-          if (MF.host.kind === "preview") {
-            MF.host.call("mfUpdateCompSettings", { width: cp.width, height: cp.height }).catch(function () {});
-          }
+          updateComp({ width: cp.width, height: cp.height });
           renderInspector();
         }
       }
@@ -892,9 +914,7 @@
       "aria-label": "Composition frame rate",
       onchange: function () {
         state.compSpec.fps = Number(fpsSel.value) || 30;
-        if (MF.host.kind === "preview") {
-          MF.host.call("mfUpdateCompSettings", { fps: state.compSpec.fps }).catch(function () {});
-        }
+        updateComp({ fps: state.compSpec.fps });
         renderInspector();
       }
     }, [
@@ -978,7 +998,7 @@
         bPlay.textContent = "Play";
         state.stageTime = parseFloat(scrubRange.value) || 0;
         timeLabel.textContent = formatTimecode(state.stageTime, currentComp().fps);
-        if (MF.host.kind === "preview") { MF.host.call("mfSetCompTime", { time: state.stageTime }).catch(function () {}); }
+        MF.host.call("mfSetCompTime", { time: state.stageTime }).catch(function () {});
       }
     });
 
@@ -1023,12 +1043,13 @@
       type: "button", class: "btn saas-btn-xs",
       title: "Automatically stagger all dropped templates sequentially",
       onclick: function () {
-        if (MF.host.kind !== "preview") { MF.ui.toast("Auto-sequence applies in Preview Kit builder.", "ok"); return; }
         MF.host.call("mfAutoSequenceSaas", { gap: 0.35 }).then(function (r) {
           if (r && r.duration) { state.compSpec.duration = r.duration; scrubRange.max = String(Math.max(6, r.duration)); }
-          MF.ui.toast("Sequenced " + r.sequenced + " layer" + (r.sequenced === 1 ? "" : "s") + " smoothly.", "ok");
+          var skipped = (r && r.skipped) || [];
+          MF.ui.toast("Sequenced " + r.sequenced + " layer" + (r.sequenced === 1 ? "" : "s") + "." +
+            (skipped.length ? " " + skipped.length + " modifier" + (skipped.length === 1 ? " stays" : "s stay") + " on its layer." : ""), "ok");
           ctx.refresh();
-        });
+        }).catch(function (e) { MF.ui.toast(e.message, "bad"); });
       }
     }, ["Auto-Sequence"]);
 
@@ -1036,17 +1057,18 @@
       type: "button", class: "btn saas-btn-xs",
       title: "Clear all dropped SaaS layers",
       onclick: function () {
-        if (MF.host.kind !== "preview") { return; }
         MF.host.call("mfClearSaasLayers").then(function () {
           state.activeInstanceId = null;
-          MF.ui.toast("Cleared timeline layers.", "ok");
+          MF.ui.toast(MF.host.kind === "preview" ? "Cleared timeline layers." : "Cleared MotionForge layers. Edit › Undo brings them back.", "ok");
           ctx.refresh();
-        });
+        }).catch(function (e) { MF.ui.toast(e.message, "bad"); });
       }
     }, ["Clear"]);
 
     var layerCountSpan = el("span", { class: "saas-layers-title", text: "Timeline Stack (0)" });
     var layerListEl = el("div", { class: "saas-layers" });
+
+    function rowFail(e) { MF.ui.toast(e.message, "bad"); ctx.refresh(); }
 
     function renderLayerList() {
       layerListEl.textContent = "";
@@ -1084,21 +1106,21 @@
               type: "button", class: "saas-icon-btn", title: hidden ? "Show layer" : "Hide layer",
               onclick: function (ev) {
                 ev.stopPropagation();
-                MF.host.call("mfToggleSaasLayer", { instanceId: inst.instanceId }).then(function () { ctx.refresh(); });
+                MF.host.call("mfToggleSaasLayer", { instanceId: inst.instanceId }).then(function () { ctx.refresh(); }).catch(rowFail);
               }
             }, [hidden ? "○" : "●"]),
             el("button", {
               type: "button", class: "saas-icon-btn", title: "Move up", disabled: idx === 0,
               onclick: function (ev) {
                 ev.stopPropagation();
-                MF.host.call("mfReorderSaasLayer", { instanceId: inst.instanceId, delta: -1 }).then(function () { ctx.refresh(); });
+                MF.host.call("mfReorderSaasLayer", { instanceId: inst.instanceId, delta: -1 }).then(function () { ctx.refresh(); }).catch(rowFail);
               }
             }, ["↑"]),
             el("button", {
               type: "button", class: "saas-icon-btn", title: "Move down", disabled: idx === saasLayers.length - 1,
               onclick: function (ev) {
                 ev.stopPropagation();
-                MF.host.call("mfReorderSaasLayer", { instanceId: inst.instanceId, delta: 1 }).then(function () { ctx.refresh(); });
+                MF.host.call("mfReorderSaasLayer", { instanceId: inst.instanceId, delta: 1 }).then(function () { ctx.refresh(); }).catch(rowFail);
               }
             }, ["↓"]),
             el("button", {
@@ -1108,7 +1130,7 @@
                 MF.host.call("mfDuplicateSaasLayer", { instanceId: inst.instanceId }).then(function () {
                   MF.ui.toast("Duplicated “" + inst.presetName + "”.", "ok");
                   ctx.refresh();
-                });
+                }).catch(rowFail);
               }
             }, ["⧉"]),
             el("button", {
@@ -1118,7 +1140,7 @@
                 MF.host.call("mfRemoveSaasLayer", { instanceId: inst.instanceId, layerIndex: inst.layerIndex }).then(function () {
                   if (state.activeInstanceId === inst.instanceId) { state.activeInstanceId = null; }
                   ctx.refresh();
-                });
+                }).catch(rowFail);
               }
             }, ["×"])
           ])
@@ -1491,7 +1513,7 @@
           type: "text", class: "saas-text-input", value: state.compSpec.name,
           onchange: function () {
             state.compSpec.name = nameInp.value.trim() || "MotionForge SaaS Kit";
-            if (MF.host.kind === "preview") { MF.host.call("mfUpdateCompSettings", { name: state.compSpec.name }).catch(function () {}); }
+            updateComp({ name: state.compSpec.name });
             renderInspector();
           }
         });
