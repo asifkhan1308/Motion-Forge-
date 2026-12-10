@@ -4,10 +4,10 @@
   CEP runtime. The runtime is set by RequiredRuntime below.
 -->
 <ExtensionManifest Version="7.0" ExtensionBundleId="com.asifkhan.motionforge"
-    ExtensionBundleVersion="0.2.0" ExtensionBundleName="MotionForge"
+    ExtensionBundleVersion="0.2.1" ExtensionBundleName="MotionForge"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="com.asifkhan.motionforge.panel" Version="0.2.0" />
+    <Extension Id="com.asifkhan.motionforge.panel" Version="0.2.1" />
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>

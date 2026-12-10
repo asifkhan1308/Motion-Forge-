@@ -63,12 +63,13 @@ function mfAssertHost() {
   if (missing.length) { throw new Error("After Effects scripting DOM is not reachable (missing: " + missing.join(", ") + "). Check this plugin's UXP manifest permissions."); }
 }
 
-var MF_HOST_VERSION = "0.2.0";
+var MF_HOST_VERSION = "0.2.1";
 var MF_RIG_PREFIX = "// MotionForge spring rig";
 var MF_SLIDERS_TAG = "// sliders: ";
 var MF_SLIDER_MATCH = "ADBE Slider Control";
 var MF_MAX_KEYS_REPORTED = 200;
 var MF_MAX_BAKE_FRAMES = 20000;
+var MF_MAX_BAKE_SETTLE = 30; /* seconds a bake may run past its tail waiting for the spring to settle */
 
 /* ---------- Utilities ---------- */
 
@@ -306,11 +307,37 @@ function mfCleanupSliders(layer, names, legacy) {
 
 function mfLabel(layer, p) { return layer.name + " > " + p.name; }
 
+/* The names in a [{ name, value }] slider list. */
+function mfSliderNames(sliders) {
+  var out = [], i;
+  for (i = 0; i < sliders.length; i++) { out.push(sliders[i].name); }
+  return out;
+}
+
+/* True when a and b (numbers or equal-length arrays) differ by at most eps in every dimension. */
+function mfNear(a, b, eps) {
+  var i;
+  if (typeof a === "number") { return Math.abs(a - b) <= eps; }
+  for (i = 0; i < a.length; i++) { if (Math.abs(a[i] - b[i]) > eps) { return false; } }
+  return true;
+}
+
+/* Settle tolerance for a bake: 0.05% of the largest distance any keyframe sits from the final value. */
+function mfSettleEps(p, target) {
+  var range = 0, k, v, d;
+  for (k = 1; k <= p.numKeys; k++) {
+    v = p.keyValue(k);
+    if (typeof v === "number") { range = Math.max(range, Math.abs(v - target)); }
+    else { for (d = 0; d < v.length; d++) { range = Math.max(range, Math.abs(v[d] - target[d])); } }
+  }
+  return Math.max(range * 5e-4, 1e-4);
+}
+
 function mfApplySpring(args) {
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   if (!args || !args.targets || !args.targets.length) { return mfFail("Select keyframed properties to spring."); }
   return mfWithUndo("Apply Spring", function (comp) {
-    var applied = 0, skipped = [], i, j, t, layer, p;
+    var applied = 0, skipped = [], i, j, t, layer, p, prev, oldNames;
     for (i = 0; i < args.targets.length; i++) {
       t = args.targets[i];
       p = mfResolve(comp, t.layerIndex, t.path);
@@ -324,16 +351,22 @@ function mfApplySpring(args) {
           skipped.push({ name: mfLabel(layer, p), reason: "already has an expression" });
           continue;
         }
+        prev = p.expression;
+        oldNames = mfIsRig(p) ? mfRigSliders(p, args.legacyNames) : [];
         for (j = 0; j < t.sliders.length; j++) { mfEnsureSlider(layer, t.sliders[j].name, t.sliders[j].value); }
         p.expression = t.expression;
         p.expressionEnabled = true;
         p.valueAtTime(comp.time, false);          /* force evaluation so expressionError is filled */
         if (p.expressionError) {
           var why = p.expressionError;
-          p.expression = "";
+          /* Put back what was there and drop sliders nothing reads. */
+          p.expression = prev;
+          mfCleanupSliders(layer, mfSliderNames(t.sliders), args.legacyNames);
           skipped.push({ name: mfLabel(layer, p), reason: "expression error: " + why });
           continue;
         }
+        /* A re-applied rig may use new slider names (the label changed): drop the old ones once unused. */
+        if (oldNames.length) { mfCleanupSliders(layer, oldNames, args.legacyNames); }
         applied++;
       } catch (e) {
         skipped.push({ name: mfLabel(layer, p), reason: mfErr(e) });
@@ -372,7 +405,7 @@ function mfBakeSpring(args) {
   if (!args || !args.targets || !args.targets.length) { return mfFail("Select properties with a MotionForge spring."); }
   return mfWithUndo("Bake Spring", function (comp) {
     var baked = 0, skipped = [], dt = comp.frameDuration;
-    var i, t, layer, p, names, first, last, frames, n, f, times, vals, k;
+    var i, t, layer, p, names, first, last, frames, n, f, times, vals, k, target, eps, limit;
     for (i = 0; i < args.targets.length; i++) {
       t = args.targets[i];
       p = mfResolve(comp, t.layerIndex, t.path);
@@ -392,6 +425,17 @@ function mfBakeSpring(args) {
           f = first + n * dt;
           times.push(f);
           vals.push(p.valueAtTime(f, false));
+        }
+        /* The sliders may have been edited since the spring was applied, so the tail is a minimum:
+           keep sampling until two frames in a row sit on the last keyframe's value. */
+        target = p.keyValue(p.numKeys);
+        eps = mfSettleEps(p, target);
+        limit = Math.min(MF_MAX_BAKE_FRAMES, frames + Math.ceil(MF_MAX_BAKE_SETTLE / dt));
+        while (n <= limit && !(mfNear(vals[vals.length - 1], target, eps) && mfNear(vals[vals.length - 2], target, eps))) {
+          f = first + n * dt;
+          times.push(f);
+          vals.push(p.valueAtTime(f, false));
+          n++;
         }
         names = mfRigSliders(p, args.legacyNames);
         p.expression = "";

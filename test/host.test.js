@@ -178,7 +178,7 @@ const fxNames = (L) => L.property("ADBE Effect Parade").children.map((c) => c.na
 test("every call returns { ok, data } or { ok:false, error }", () => {
   const { ae } = scene();
   const ping = call(ae, "mfPing");
-  assert.deepEqual(plain(ping), { ok: true, data: { version: "0.2.0", appVersion: "24.0.0" } });
+  assert.deepEqual(plain(ping), { ok: true, data: { version: "0.2.1", appVersion: "24.0.0" } });
   const bad = JSON.parse(ae.ctx.mfApplySpring(encodeURIComponent("{not json")));
   assert.equal(bad.ok, false);
   assert.match(bad.error, /could not read/);
@@ -299,12 +299,32 @@ test("an effect with a slider's name that is not a Slider Control is left alone"
 });
 
 test("an expression error found on first evaluation is reported and rolled back", () => {
-  const { ae, pos } = scene();
+  const { ae, L1, pos } = scene();
   pos.lazyError = "Bad thing on line 4";
   const r = call(ae, "mfApplySpring", applyArgs([pos]));
   assert.equal(r.data.applied, 0);
   assert.match(r.data.skipped[0].reason, /expression error: Bad thing/);
   assert.equal(pos.expression, "");
+  assert.equal(fxCount(L1), 0, "the sliders made for the failed rig are removed");
+});
+
+test("a failed replace puts the user's own expression back", () => {
+  const { ae, pos } = scene();
+  pos.expression = "wiggle(2, 10)";
+  pos.lazyError = "Bad thing on line 4";
+  const r = call(ae, "mfApplySpring", applyArgs([pos], { replaceExpressions: true }));
+  assert.equal(r.data.applied, 0);
+  assert.equal(pos.expression, "wiggle(2, 10)");
+});
+
+test("re-applying over a 0.1 rig moves it to its own sliders and drops the unused shared ones", () => {
+  const { ae, L1, pos } = scene();
+  const fx = L1.property("ADBE Effect Parade");
+  for (const n of rig.LEGACY_SLIDERS) { fx.addProperty("ADBE Slider Control").name = n; }
+  pos.expression = "// MotionForge spring rig v1\nvalue;";
+  const r = call(ae, "mfApplySpring", applyArgs([pos], { legacyNames: rig.LEGACY_SLIDERS }));
+  assert.equal(r.data.applied, 1);
+  assert.deepEqual(fxNames(L1), ["MF Position Mass", "MF Position Stiffness", "MF Position Damping", "MF Position Speed"]);
 });
 
 test("one property that throws is skipped; the rest still apply", () => {
@@ -366,13 +386,33 @@ test("bake samples every frame on the grid, even past the comp's end, and cleans
   const { ae, L1, pos } = scene();
   call(ae, "mfApplySpring", applyArgs([pos]));
   pos.keys[1].t = 12; // last key beyond the 10 s comp
-  pos.sampler = (t) => [t * 10, t * 20];
+  pos.sampler = (t) => (t >= 12.9 ? [500, 300] : [t * 10, t * 20]); // settled by the end of the tail
   const r = call(ae, "mfBakeSpring", { targets: [{ layerIndex: 1, path: [1, 1] }], tail: 1 });
   assert.equal(r.data.baked, 1);
   assert.equal(pos.expression, "");
   assert.equal(pos.keys.length, 13 * 30 + 1, "0 to 13 s at 30 fps, inclusive");
   assert.ok(Math.abs(pos.keys[390].t - 13) < 1e-9, "last sample on the frame grid");
   assert.equal(fxCount(L1), 0);
+});
+
+test("bake keeps sampling past the tail until the spring has settled (sliders edited after apply)", () => {
+  const { ae, pos } = scene();
+  call(ae, "mfApplySpring", applyArgs([pos]));
+  pos.sampler = (t) => (t >= 3.49 ? [500, 300] : [100 + t * 50, 100 + t * 30]); // softer than the panel's tail assumed
+  const r = call(ae, "mfBakeSpring", { targets: [{ layerIndex: 1, path: [1, 1] }], tail: 1 });
+  assert.equal(r.data.baked, 1);
+  const last = pos.keys[pos.keys.length - 1];
+  assert.deepEqual(plain(last.v), [500, 300], "ends on the final value, no snap");
+  assert.ok(Math.abs(last.t - 106 / 30) < 1e-9, "stops two frames after settling, not at the 2 s tail");
+});
+
+test("bake of a spring that never settles stops 30 s past the tail", () => {
+  const { ae, pos } = scene();
+  call(ae, "mfApplySpring", applyArgs([pos]));
+  pos.sampler = (t) => [100 + 50 * Math.sin(t * 7), 100];
+  const r = call(ae, "mfBakeSpring", { targets: [{ layerIndex: 1, path: [1, 1] }], tail: 1 });
+  assert.equal(r.data.baked, 1);
+  assert.equal(pos.keys.length, (2 + 30) * 30 + 1);
 });
 
 test("bake refuses runaway frame counts instead of freezing After Effects", () => {

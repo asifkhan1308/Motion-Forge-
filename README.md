@@ -1,4 +1,30 @@
-# MotionForge 0.2.0 — Motion core
+# MotionForge 0.2.1 — Motion core
+
+## Start here
+
+MotionForge is an After Effects panel that adds **springs** and **custom easing
+curves** to your keyframes, and keeps your favourite settings as presets.
+
+| You want to… | Do this |
+| --- | --- |
+| Try the panel without After Effects | Open `panel/index.html` in Chrome (preview mode, sample data) |
+| Install it in After Effects 2022–2025 | [CEP panel](#cep-panel-after-effects-2022-and-later): 3 steps, about 2 minutes |
+| Install it in After Effects 2026 | [UXP plugin](#uxp-plugin-after-effects-2026-draft): load `manifest.json` in UXP Developer Tool |
+| Check that it works | Run the [test checklist](#test-checklist-in-after-effects) and report each line |
+| Change the code | `npm install && npm test`, then read [How it is built](#how-it-is-built) |
+
+Everyday use, once the panel is open:
+
+1. Select a property with two or more keyframes (for example Position).
+2. **Springs** tab: pick a preset or drag Duration and Bounce, then **Apply spring**
+   (or Ctrl/Cmd + Enter). **Bake** turns it into plain keyframes; **Remove** undoes it.
+3. **Curves** tab: select neighbouring keyframes, shape the curve, **Apply curve**.
+4. **Save** keeps the current spring or curve; **Library** lists, exports and imports them.
+
+Every action is one Edit > Undo step, and anything MotionForge cannot change
+(locked layer, missing keyframes, your own expression) is skipped with the reason shown.
+
+## What is in this release
 
 MotionForge for After Effects 2022 and later. It runs as a CEP panel, and the
 same folder also loads as a UXP plugin for After Effects 2026 (a draft, not yet
@@ -57,7 +83,7 @@ report says 2026 ignores the CEP folders), or to test the UXP version.
 
 The CEP panel and the UXP plugin share one code base and one folder: CEP reads
 `CSXS/manifest.xml`, UXP reads `manifest.json`. Run the checklist below in both,
-plus items 21–25.
+plus items 23–27.
 
 Opening `panel/index.html` in a normal browser runs **preview mode** with a sample
 selection, so the UI can be checked without After Effects.
@@ -68,7 +94,7 @@ Please report back on each line (a screenshot of anything odd helps):
 
 1. [ ] Panel opens; the top bar shows the comp name, frame rate and selection.
 2. [ ] Select a layer's Position with 2 keyframes → Springs says "Applies to 1 property".
-3. [ ] Apply spring → the layer moves with a spring; four `MF Spring` sliders appear in Effect Controls.
+3. [ ] Apply spring → the layer moves with a spring; four sliders named after the property (`MF Position Mass`, `… Stiffness`, `… Damping`, `… Speed`) appear in Effect Controls.
 4. [ ] Change Stiffness or Damping in Effect Controls → the motion updates.
 5. [ ] Move the second keyframe in time → the spring follows, with no jump.
 6. [ ] Edit > Undo removes the whole apply in one step.
@@ -86,14 +112,16 @@ Please report back on each line (a screenshot of anything odd helps):
 18. [ ] Curves > Read on two keyframes you eased by hand in the Graph Editor → the editor shows that curve.
 19. [ ] Preferences > Appearance > Brightness: drag it → the panel recolours to match.
 20. [ ] Restart After Effects → saved presets are still in Library.
+21. [ ] Apply a spring, lower its Stiffness in Effect Controls a lot, then Bake → the baked motion settles smoothly with no jump at the end.
+22. [ ] If you have a non-English After Effects: a spring plays (no expression error).
 
 UXP plugin only (After Effects 2026):
 
-21. [ ] UXP Developer Tool loads the plugin and the panel opens with no error message. If it says "scripting DOM is not reachable", send me the names it lists.
-22. [ ] The Springs preview and the Curves editor draw (they use a canvas, which UXP supports only in part).
-23. [ ] Items 3–11 behave the same as in the CEP panel.
-24. [ ] Export… and Import… open the system file dialogs; a saved preset is still there after restarting After Effects.
-25. [ ] Item 19 (brightness) recolours the panel.
+23. [ ] UXP Developer Tool loads the plugin and the panel opens with no error message. If it says "scripting DOM is not reachable", send me the names it lists.
+24. [ ] The Springs preview and the Curves editor draw (they use a canvas, which UXP supports only in part).
+25. [ ] Items 3–11 behave the same as in the CEP panel.
+26. [ ] Export… and Import… open the system file dialogs; a saved preset is still there after restarting After Effects.
+27. [ ] Item 19 (brightness) recolours the panel.
 
 ## How it is built
 
@@ -111,7 +139,7 @@ host/aehost.js         the same functions for UXP, called directly instead of th
 panel/                 UI shell and studios (Springs, Curves, Library)
   js/host.js           MF.host: the one bridge studios use; picks a backend at load
   js/backends/         cep.js, uxp.js, preview.js: everything runtime-specific
-test/                  83 automated tests: npm install && npm test
+test/                  88 automated tests: npm install && npm test
 scripts/build.js       npm run build -> clean dist/ ready for ZXP signing or UXP packaging
 ```
 
@@ -136,7 +164,24 @@ files) and is checked for missing files and matching versions. The build prints
 the `ZXPSignCmd` commands to turn it into a signed `.zxp` (CEP). For UXP, load
 the same folder in UXP Developer Tool and use **Package** to make a `.ccx`.
 
-## Known limits in 0.2.0
+## Changes in 0.2.1
+
+- **Non-English After Effects:** spring rigs now read their sliders by index
+  instead of by the English name "Slider", so they work in every language.
+  Rigs made with 0.2.0 keep working in English; apply again to update them.
+- **Bake after editing sliders:** Bake used the panel's settle time as its tail,
+  so a spring softened in Effect Controls could be cut off and jump to its end
+  value. Bake now keeps sampling until the motion has settled (at most 30 s past
+  the tail).
+- **Failed apply:** if After Effects rejects the expression, the property gets
+  back the expression it had before (your own, or an older spring) and the
+  sliders made for the failed rig are removed.
+- **Re-apply over a 0.1 rig:** the rig moves to its own named sliders and the
+  shared `MF Spring …` sliders are removed once nothing reads them.
+- A test now fails if the UXP host (`aehost.js`) and the CEP host
+  (`hostscript.jsx`) drift apart.
+
+## Known limits in 0.2.1
 
 - A spring moves Position in a straight line between keyframes; curved motion
   paths are ignored while the rig is on.

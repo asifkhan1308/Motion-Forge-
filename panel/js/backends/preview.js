@@ -6,7 +6,7 @@
 (function (MF) {
   "use strict";
 
-  var HOST_VERSION = "0.2.0";
+  var HOST_VERSION = "0.2.1";
 
   function key(index, time, value, outEase, inEase) {
     var dims = typeof value === "number" ? 1 : (value.length === 2 ? 1 : value.length);

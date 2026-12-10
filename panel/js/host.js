@@ -15,7 +15,7 @@
 (function (MF) {
   "use strict";
 
-  var HOST_VERSION = "0.2.0";
+  var HOST_VERSION = "0.2.1";
 
   var backend = (MF.backends && MF.backends.uxp && MF.backends.uxp()) ||
                 (MF.backends && MF.backends.cep && MF.backends.cep()) ||
