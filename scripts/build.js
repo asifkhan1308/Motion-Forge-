@@ -2,7 +2,10 @@
 /*
  * Builds a clean, signable extension folder:
  *   dist/MotionForge-<version>/      ready for ZXPSignCmd
- *   dist/MotionForge-<version>.zip   unsigned, for manual install and testing
+ *   dist/MotionForge-<version>.zip   unsigned, for manual install and testing:
+ *                                    the folder plus the Windows installer
+ *                                    (install/), which sits beside the folder
+ *                                    so it is not part of what gets signed.
  *
  * Copies only what ships (CSXS, panel, core, host, icons, README) and
  * leaves out .debug, tests, scripts, node_modules and package files.
@@ -86,16 +89,28 @@ for (const r of refs.concat(manifestRefs)) {
   if (!exists(r)) fail("missing file referenced by the panel or manifest: " + r);
 }
 
+/* ---------- Windows installer, beside the extension folder ---------- */
+const INSTALLER = fs.readdirSync(path.join(ROOT, "install")).filter((n) => /\.(cmd|ps1)$/.test(n));
+for (const n of ["Install MotionForge.cmd", "Uninstall MotionForge.cmd", "install-windows.ps1"]) {
+  if (!INSTALLER.includes(n)) fail("install/" + n + " is missing");
+}
+for (const n of INSTALLER) {
+  const text = fs.readFileSync(path.join(ROOT, "install", n), "latin1");
+  if (/[^\x00-\x7f]/.test(text)) fail("install/" + n + " must be plain ASCII (Windows PowerShell 5.1 misreads UTF-8 without a BOM)");
+  if (/(^|[^\r])\n/.test(text)) fail("install/" + n + " must use CRLF line endings (cmd.exe needs them)");
+  fs.copyFileSync(path.join(ROOT, "install", n), path.join(ROOT, "dist", n));
+}
+
 /* ---------- Zip (unsigned) ---------- */
 let zipped = false;
 try {
-  execFileSync("zip", ["-qr", "MotionForge-" + VERSION + ".zip", "MotionForge-" + VERSION], { cwd: path.join(ROOT, "dist") });
+  execFileSync("zip", ["-qr", "MotionForge-" + VERSION + ".zip", "MotionForge-" + VERSION].concat(INSTALLER), { cwd: path.join(ROOT, "dist") });
   zipped = true;
 } catch (e) { /* zip not installed: the folder is still ready to sign */ }
 
 const bytes = files.reduce((n, f) => n + fs.statSync(path.join(OUT, f)).size, 0);
 console.log(`MotionForge ${VERSION}: ${files.length} files, ${(bytes / 1024).toFixed(1)} KB -> dist/MotionForge-${VERSION}/`);
-if (zipped) console.log(`Unsigned zip: dist/MotionForge-${VERSION}.zip`);
+if (zipped) console.log(`Unsigned zip: dist/MotionForge-${VERSION}.zip (Windows: extract, then double-click "Install MotionForge.cmd")`);
 console.log("\nSign for distribution (Adobe's ZXPSignCmd):");
 console.log("  ZXPSignCmd -selfSignedCert IN Maharashtra \"Asif Khan\" MotionForge <password> cert.p12   # once");
 console.log(`  ZXPSignCmd -sign dist/MotionForge-${VERSION} dist/MotionForge-${VERSION}.zxp cert.p12 <password> -tsa http://timestamp.digicert.com`);
