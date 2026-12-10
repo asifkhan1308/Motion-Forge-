@@ -8,7 +8,8 @@ curves** to your keyframes, and keeps your favourite settings as presets.
 | You want to… | Do this |
 | --- | --- |
 | Try the panel without After Effects | Open `panel/index.html` in Chrome (preview mode, sample data) |
-| Install it in After Effects 2022–2025 | [CEP panel](#cep-panel-after-effects-2022-and-later): 3 steps, about 2 minutes |
+| Install it in After Effects 2022–2025 on Windows | Extract the release zip, double-click **Install MotionForge.cmd** ([details](#cep-panel-after-effects-2022-and-later)) |
+| Install it in After Effects 2022–2025 on macOS | [CEP panel](#cep-panel-after-effects-2022-and-later): 3 steps, about 2 minutes |
 | Install it in After Effects 2026 | [UXP plugin](#uxp-plugin-after-effects-2026-draft): load `manifest.json` in UXP Developer Tool |
 | Check that it works | Run the [test checklist](#test-checklist-in-after-effects) and report each line |
 | Change the code | `npm install && npm test`, then read [How it is built](#how-it-is-built) |
@@ -53,11 +54,36 @@ The panel takes its colours from After Effects' own interface brightness.
 
 ### CEP panel (After Effects 2022 and later)
 
+**Windows, the quick way.**
+
+1. Get the files: the release zip (`dist/MotionForge-<version>.zip` from
+   `npm run release`), or a clone of this repository.
+2. Zip only: right-click it, choose **Extract All**, and open the extracted folder.
+3. Double-click **Install MotionForge.cmd** (in a clone it is in `install\`).
+   If Windows SmartScreen warns about a downloaded file, choose
+   **More info > Run anyway**.
+4. Restart After Effects and open **Window > Extensions > MotionForge**.
+
+The installer needs no administrator rights and changes only your Windows user:
+
+- It turns on `PlayerDebugMode` for `CSXS.9` to `CSXS.13`, which Adobe requires
+  for any panel that is not a signed `.zxp`.
+- It copies the panel to `%APPDATA%\Adobe\CEP\extensions\com.asifkhan.motionforge`,
+  replacing an older copy only once the new one is complete. Your saved presets
+  live elsewhere and are kept.
+- It warns if another MotionForge folder is installed, and never deletes that
+  folder itself (it could be your working copy of the code).
+
+Run it again to update. **Uninstall MotionForge.cmd** removes the panel and
+leaves your presets and the unsigned-panels setting alone.
+
+**By hand (macOS, or Windows without the installer).**
+
 1. **Allow unsigned panels.**
    - Windows: open `regedit`, go to `HKEY_CURRENT_USER\Software\Adobe\CSXS.11`
      (create the key if it is missing) and add a String value `PlayerDebugMode` = `1`.
    - macOS: in Terminal, run `defaults write com.adobe.CSXS.11 PlayerDebugMode 1`.
-   - If After Effects uses a newer CEP runtime, repeat with `CSXS.12`.
+   - If After Effects uses a newer CEP runtime, repeat with `CSXS.12` (and `CSXS.13`).
 2. **Copy this whole folder** (the one containing `CSXS`, `panel`, `core`, `host`)
    into the CEP extensions folder:
    - Windows: `C:\Users\<you>\AppData\Roaming\Adobe\CEP\extensions\`
@@ -215,6 +241,11 @@ the same folder in UXP Developer Tool and use **Package** to make a `.ccx`.
   - Row buttons and Auto-Sequence now show the host's error instead of
     failing silently.
   - A test checks that every host function the panel calls exists.
+- **Windows installer.** `install\Install MotionForge.cmd` sets up unsigned
+  panels and copies MotionForge for your user in one double-click; the release
+  zip carries it beside the extension folder, so it is not part of what gets
+  signed. The build checks that the installer files are plain ASCII with CRLF
+  line endings, as Windows PowerShell 5.1 and `cmd.exe` need.
 
 ## Known limits in 0.2.1
 
@@ -223,6 +254,10 @@ the same folder in UXP Developer Tool and use **Package** to make a `.ccx`.
 - Bake cannot be undone except with Edit > Undo; there is no Unbake yet.
 - No licensing or Lite edition yet; both land before the paid release.
 - Not yet run inside After Effects. The checklist above is the first real test.
+- The Windows installer was tested with PowerShell 7 on Linux, with the
+  registry faked, and checked by hand for Windows PowerShell 5.1. Its first
+  run on a real Windows machine is part of that test.
+- No macOS installer yet; use the steps by hand.
 - UXP is a draft. The app id `AEFT` and minimum version 26.0 in `manifest.json`
   are unconfirmed, and preset saves under UXP are not crash-safe yet (CEP writes
   a temporary file and renames it; UXP writes in place).
