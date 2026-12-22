@@ -37,10 +37,15 @@
       var list = MF.presets.BUILT_IN.concat(MF.store.load().filter(function (p) { return p.kind === "spring"; }));
       list.forEach(function (p) {
         var user = p.id.indexOf("user-") === 0;
+        var lockedP = !user && MF.license && MF.license.presetLocked(p);
         chipsBox.appendChild(el("button", {
-          class: "chip", type: "button", "aria-pressed": String(p.id === activePreset),
-          onclick: function () { usePreset(p); }
-        }, [user ? el("span", { class: "user-dot" }) : null, p.name]));
+          class: "chip" + (lockedP ? " locked" : ""), type: "button", "aria-pressed": String(p.id === activePreset),
+          title: lockedP ? "Pro preset" : "",
+          onclick: function () {
+            if (lockedP) { MF.ui.toast("“" + p.name + "” is a Pro preset. Duration and Bounce can make any spring; Pro saves you the tuning. Get Pro in the Library tab.", "warn"); return; }
+            usePreset(p);
+          }
+        }, [user ? el("span", { class: "user-dot" }) : null, p.name, lockedP ? el("span", { class: "chip-pro", text: "PRO" }) : null]));
       });
     }
     function usePreset(p) {
@@ -191,6 +196,10 @@
     }
 
     function bake() {
+      if (MF.license && MF.license.featureLocked("bake")) {
+        MF.ui.toast("Bake is part of MotionForge Pro. The spring itself works in the free edition; Pro turns it into plain keyframes. Get Pro in the Library tab.", "warn");
+        return;
+      }
       busy(true);
       MF.host.call("mfBakeSpring", { legacyNames: MF.rig.LEGACY_SLIDERS, targets: rigTargets(), tail: Math.max(1, cache.settle + 0.2) })
         .then(function (r) {

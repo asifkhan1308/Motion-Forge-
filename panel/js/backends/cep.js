@@ -47,6 +47,11 @@
       }
     };
 
+    function parseJson(t) { try { return JSON.parse(t); } catch (e) { return null; } }
+    function formBody(fields) {
+      return Object.keys(fields).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(fields[k]); }).join("&");
+    }
+
     /* ---------- Filesystem ---------- */
 
     function nodeRequire() {
@@ -106,7 +111,40 @@
       }
     };
 
-    return { kind: "ae-cep", callProject: callProject, theme: theme, fs: fs };
+    /* ---------- Network (license checks) and links ---------- */
+
+    /* POSTs a form; resolves { status, body } with body parsed JSON or null. Never rejects. */
+    function postForm(url, fields) {
+      var data = formBody(fields), req = nodeRequire();
+      return new Promise(function (resolve) {
+        var https = null;
+        try { https = req ? req("https") : null; } catch (e) { https = null; }
+        if (!https) {
+          fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: data })
+            .then(function (r) { return r.text().then(function (t) { resolve({ status: r.status, body: parseJson(t) }); }); },
+              function () { resolve({ status: 0, body: null }); });
+          return;
+        }
+        var u = new URL(url), done = false;
+        var rq = https.request({ method: "POST", hostname: u.hostname, path: u.pathname + u.search, timeout: 15000,
+          headers: { "Content-Type": "application/x-www-form-urlencoded", "Content-Length": Buffer.byteLength(data) } }, function (res) {
+          var chunks = "";
+          res.setEncoding("utf8");
+          res.on("data", function (c) { chunks += c; });
+          res.on("end", function () { if (!done) { done = true; resolve({ status: res.statusCode, body: parseJson(chunks) }); } });
+        });
+        rq.on("timeout", function () { rq.destroy(); });
+        rq.on("error", function () { if (!done) { done = true; resolve({ status: 0, body: null }); } });
+        rq.end(data);
+      });
+    }
+
+    function openURL(url) {
+      if (window.cep && window.cep.util && window.cep.util.openURLInDefaultBrowser) { window.cep.util.openURLInDefaultBrowser(url); }
+      else { window.open(url, "_blank"); }
+    }
+
+    return { kind: "ae-cep", callProject: callProject, theme: theme, fs: fs, net: { postForm: postForm }, openURL: openURL };
   }
 
   window.MF = window.MF || {};

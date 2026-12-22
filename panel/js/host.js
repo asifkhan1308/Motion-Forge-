@@ -54,6 +54,8 @@
     call: backend.callProject,              /* raw RPC, used by the studios */
     handshake: handshake,
     theme: backend.theme,                   /* { read(), onChange(fn) -> unsubscribe } */
-    fs: backend.fs                          /* { userDataFile(name), saveDialog(opts), openDialog(opts) } */
+    fs: backend.fs,                         /* { userDataFile(name), saveDialog(opts), openDialog(opts) } */
+    net: backend.net || { postForm: function () { return Promise.resolve({ status: 0, body: null }); } },
+    openURL: backend.openURL || function () {}
   };
 })(window.MF);
