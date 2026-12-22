@@ -9,7 +9,7 @@ curves** to your keyframes, and keeps your favourite settings as presets.
 | --- | --- |
 | Try the panel without After Effects | Open `panel/index.html` in Chrome (preview mode, sample data) |
 | Install it in After Effects 2022–2025 on Windows | Extract the release zip, double-click **Install MotionForge.cmd** ([details](#cep-panel-after-effects-2022-and-later)) |
-| Install it in After Effects 2022–2025 on macOS | [CEP panel](#cep-panel-after-effects-2022-and-later): 3 steps, about 2 minutes |
+| Install it in After Effects 2022–2025 on macOS | Double-click the release zip, then **Install MotionForge.command** ([details](#cep-panel-after-effects-2022-and-later)) |
 | Install it in After Effects 2026 | [UXP plugin](#uxp-plugin-after-effects-2026-draft): load `manifest.json` in UXP Developer Tool |
 | Check that it works | Run the [test checklist](#test-checklist-in-after-effects) and report each line |
 | Change the code | `npm install && npm test`, then read [How it is built](#how-it-is-built) |
@@ -86,7 +86,21 @@ The installer needs no administrator rights and changes only your Windows user:
 Run it again to update. **Uninstall MotionForge.cmd** removes the panel and
 leaves your presets and the unsigned-panels setting alone.
 
-**By hand (macOS, or Windows without the installer).**
+**macOS, the quick way.**
+
+1. Double-click the release zip; Finder extracts it next to the zip.
+2. In the extracted folder, double-click **Install MotionForge.command**
+   (in a clone it is in `install/`). The first time, macOS may say it cannot
+   verify the file: right-click it, choose **Open**, then **Open** again.
+3. Restart After Effects and open **Window > Extensions > MotionForge**.
+
+It does the same as the Windows installer, for your macOS user and without an
+administrator password: `defaults write com.adobe.CSXS.9`…`13 PlayerDebugMode 1`,
+then a copy to `~/Library/Application Support/Adobe/CEP/extensions/com.asifkhan.motionforge`,
+swapped in only once complete, with the download's quarantine mark cleared.
+**Uninstall MotionForge.command** removes it again.
+
+**By hand (either system, without the installer).**
 
 1. **Allow unsigned panels.**
    - Windows: open `regedit`, go to `HKEY_CURRENT_USER\Software\Adobe\CSXS.11`
@@ -279,7 +293,8 @@ the same folder in UXP Developer Tool and use **Package** to make a `.ccx`.
 - The Windows installer was tested with PowerShell 7 on Linux, with the
   registry faked, and checked by hand for Windows PowerShell 5.1. Its first
   run on a real Windows machine is part of that test.
-- No macOS installer yet; use the steps by hand.
+- The macOS installer was tested with bash on Linux, with `defaults`,
+  `xattr` and `pgrep` faked. Its first run on a real Mac is part of that test.
 - Layers: align and distribute work on 2D layers without a parent and measure
   at the playhead; 3D and parented layers are skipped for now. A Position with
   an active expression is skipped rather than fought.

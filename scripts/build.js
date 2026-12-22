@@ -3,8 +3,8 @@
  * Builds a clean, signable extension folder:
  *   dist/MotionForge-<version>/      ready for ZXPSignCmd
  *   dist/MotionForge-<version>.zip   unsigned, for manual install and testing:
- *                                    the folder plus the Windows installer
- *                                    (install/), which sits beside the folder
+ *                                    the folder plus the Windows and macOS
+ *                                    installers (install/), beside the folder
  *                                    so it is not part of what gets signed.
  *
  * Copies only what ships (CSXS, panel, core, host, icons, README) and
@@ -89,16 +89,23 @@ for (const r of refs.concat(manifestRefs)) {
   if (!exists(r)) fail("missing file referenced by the panel or manifest: " + r);
 }
 
-/* ---------- Windows installer, beside the extension folder ---------- */
-const INSTALLER = fs.readdirSync(path.join(ROOT, "install")).filter((n) => /\.(cmd|ps1)$/.test(n));
-for (const n of ["Install MotionForge.cmd", "Uninstall MotionForge.cmd", "install-windows.ps1"]) {
+/* ---------- Installers (Windows and macOS), beside the extension folder ---------- */
+const INSTALLER = fs.readdirSync(path.join(ROOT, "install")).filter((n) => /\.(cmd|ps1|command|sh)$/.test(n));
+for (const n of ["Install MotionForge.cmd", "Uninstall MotionForge.cmd", "install-windows.ps1",
+  "Install MotionForge.command", "Uninstall MotionForge.command", "install-macos.sh"]) {
   if (!INSTALLER.includes(n)) fail("install/" + n + " is missing");
 }
 for (const n of INSTALLER) {
-  const text = fs.readFileSync(path.join(ROOT, "install", n), "latin1");
-  if (/[^\x00-\x7f]/.test(text)) fail("install/" + n + " must be plain ASCII (Windows PowerShell 5.1 misreads UTF-8 without a BOM)");
-  if (/(^|[^\r])\n/.test(text)) fail("install/" + n + " must use CRLF line endings (cmd.exe needs them)");
-  fs.copyFileSync(path.join(ROOT, "install", n), path.join(ROOT, "dist", n));
+  const src = path.join(ROOT, "install", n), text = fs.readFileSync(src, "latin1");
+  if (/[^\x00-\x7f]/.test(text)) fail("install/" + n + " must be plain ASCII");
+  if (/\.(cmd|ps1)$/.test(n)) {
+    if (/(^|[^\r])\n/.test(text)) fail("install/" + n + " must use CRLF line endings (cmd.exe needs them)");
+  } else if (/\r/.test(text)) {
+    fail("install/" + n + " must use LF line endings (bash on macOS fails on CRLF)");
+  }
+  fs.copyFileSync(src, path.join(ROOT, "dist", n));
+  /* macOS runs .command files only when they are executable; zip keeps this bit. */
+  if (/\.(command|sh)$/.test(n)) fs.chmodSync(path.join(ROOT, "dist", n), 0o755);
 }
 
 /* ---------- Zip (unsigned) ---------- */
@@ -110,7 +117,7 @@ try {
 
 const bytes = files.reduce((n, f) => n + fs.statSync(path.join(OUT, f)).size, 0);
 console.log(`MotionForge ${VERSION}: ${files.length} files, ${(bytes / 1024).toFixed(1)} KB -> dist/MotionForge-${VERSION}/`);
-if (zipped) console.log(`Unsigned zip: dist/MotionForge-${VERSION}.zip (Windows: extract, then double-click "Install MotionForge.cmd")`);
+if (zipped) console.log(`Unsigned zip: dist/MotionForge-${VERSION}.zip (extract, then double-click "Install MotionForge.cmd" on Windows or "Install MotionForge.command" on a Mac)`);
 console.log("\nSign for distribution (Adobe's ZXPSignCmd):");
 console.log("  ZXPSignCmd -selfSignedCert IN Maharashtra \"Asif Khan\" MotionForge <password> cert.p12   # once");
 console.log(`  ZXPSignCmd -sign dist/MotionForge-${VERSION} dist/MotionForge-${VERSION}.zxp cert.p12 <password> -tsa http://timestamp.digicert.com`);
