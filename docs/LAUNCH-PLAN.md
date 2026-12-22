@@ -3,32 +3,33 @@
 **Goal:** sell MotionForge to After Effects users, and make it good enough
 that they recommend it.
 
-## Where it stands
+## Where it stands (0.3.0)
 
-The code is well tested, but in a simulation only. Nobody has run it in After
-Effects yet. There is no way to take money, no macOS installer, and nothing
-public to show buyers.
+| # | Step | Status |
+|---|------|--------|
+| 1 | **Self-test in After Effects.** Library tab › Run self-test runs every MotionForge action in a scratch comp and gives a PASS/FAIL report to copy or save. | Built. **You run it once.** |
+| 2 | **Free and Pro editions.** A Gumroad license key unlocks Pro inside the same download; checked weekly, works offline for 30 days. | Built. **You create the Gumroad products.** |
+| 3 | **macOS installer**, double-click like Windows. | Built. |
+| 4 | **Sales kit:** product page `site/`, real screenshots `site/shots/`, store text, pricing and launch posts in `docs/SELLING.md`. | Written. **You publish.** |
+| 5 | **Release 0.3.0:** one zip with both installers; free and Pro are the same download. | Built by `npm run release`. |
+| 6 | **Launch:** Gumroad, then Reddit, X, LinkedIn; aescripts later. | **You.** |
 
-## The path
+Found and fixed on the way: the SaaS Kit template grid showed thin lines
+instead of cards in a docked panel, and centering an anchor point moved
+keyframed or rotated layers.
 
-| # | Step | Why it matters for money | Who |
-|---|------|--------------------------|-----|
-| 1 | **One-click self-test in After Effects.** It runs every MotionForge action on a scratch comp and writes a pass/fail report. | Turns "untested" into "tested on my machine" in 5 minutes. No refunds from crashes on day one. | Claude builds; **you run it once** and send the report |
-| 2 | **Free and Pro editions with license keys.** The free tabs stay useful; Pro unlocks the rest with a key bought on Gumroad. | This is how money comes in. The free edition gets downloads; downloads turn into sales. | Claude builds; **you create the Gumroad product** |
-| 3 | **macOS installer** (double-click, like Windows). | About half of motion designers use a Mac. | Claude |
-| 4 | **Sales kit:** product page, screenshots, store text, pricing, launch posts. | People buy what they can see. | Claude drafts; **you publish** |
-| 5 | **Release 0.3.0:** a free zip and a Pro zip, both with installers and a quick-start guide. | What you upload to the store. | Claude |
-| 6 | **Launch:** Gumroad first, then aescripts.com (the biggest After Effects tool store), plus Reddit r/AfterEffects, X and YouTube shorts. | Reach. | **You** |
+The code is well tested, but in a simulation of After Effects. The self-test
+is the first real run; do it before the first sale.
 
 ## Editions and price (defaults; change them in `core/product.js`)
 
 | | Free | Pro |
 |---|---|---|
 | Layers toolkit (align, distribute, sequence, trim, null, rename) | ✓ all of it | ✓ |
-| Springs | 2 presets + manual sliders | all presets, Bake |
-| Curves | 4 presets + drawing your own | all presets |
-| Library (save, import, export) | ✓ | ✓ |
-| SaaS Kit, Composer, Promo Reel, Color Harmony, Expressions | preview only | ✓ |
+| Springs | 2 presets + manual sliders | all 7 presets, Bake |
+| Curves | 4 presets + drawing your own | all 15 presets |
+| Library (save, import, export) and self-test | ✓ | ✓ |
+| SaaS Kit, Composer, Promo Reel, Color Harmony, Expressions | an unlock card | ✓ |
 | Price | $0 | **$29 at launch**, then $39 |
 
 The whole Layers tab is free on purpose: it is useful every day, it gets
@@ -37,11 +38,14 @@ tabs.
 
 ## Your part, in order
 
-1. Run `MotionForge Self-Test.jsx` in After Effects (File > Scripts > Run
-   Script File) and send me the report it saves to your Desktop.
-2. Create a Gumroad product called "MotionForge Pro" with **Generate license
-   keys** on, and paste its product ID into `core/product.js`. The steps are
-   in `docs/SELLING.md`.
-3. Upload the Pro zip to Gumroad. Put the free zip and the product page up
-   (GitHub Pages works and is free).
-4. Post the launch texts in `docs/SELLING.md`.
+The details for each step are in [`docs/SELLING.md`](SELLING.md).
+
+1. `npm run release`, install the zip, open MotionForge in After Effects and
+   press **Library › Run self-test**. All green: go on. Any red: save the
+   report and bring it to a coding session.
+2. Create two Gumroad products, "MotionForge" ($0+) and "MotionForge Pro"
+   ($29, license keys on). Paste the Pro product ID into `core/product.js`,
+   rebuild, upload the zip to both.
+3. Buy your own Pro once and activate the key, to see it work end to end.
+4. Optional: put `site/` online (Netlify Drop or GitHub Pages).
+5. Post the launch texts from `docs/SELLING.md`.

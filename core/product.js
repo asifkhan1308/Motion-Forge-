@@ -15,8 +15,10 @@
       provider: "gumroad",
       /* Gumroad: product page > Content > License key > "product_id". Empty = Pro cannot be activated yet. */
       productId: "",
-      /* The page buyers land on. */
+      /* The Pro product page (license key + download). */
       buyUrl: "https://gumroad.com/l/motionforge-pro",
+      /* The free product page ($0+, same download). */
+      freeUrl: "https://gumroad.com/l/motionforge",
       supportEmail: ""
     },
     price: { launch: "$29", regular: "$39" },
