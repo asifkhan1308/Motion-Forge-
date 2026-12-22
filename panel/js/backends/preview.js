@@ -462,6 +462,50 @@
         demo.saasLayers[i].startTime = stS;
       }
       data = { shifted: Math.max(demo.layers.length, demo.saasLayers.length) };
+    } else if (/^mfLt[A-Z]/.test(fn)) {
+      /* Layer Toolkit: every sample layer counts as selected; the messages match the host's. */
+      args = args || {};
+      var ltLive = demo.layers.filter(function (L) { return !L.locked; });
+      if (!demo.layers.length) { return Promise.reject(new Error("Select at least one layer first.")); }
+      if (fn === "mfLtAlign") {
+        snapshot("Align Layers");
+        data = { moved: ltLive.length, aligned: ltLive.length, to: args.to === "comp" || ltLive.length < 2 ? "comp" : "selection", skipped: [] };
+      } else if (fn === "mfLtDistribute") {
+        if (ltLive.length < 3) { return Promise.reject(new Error("Distribute Layers stopped: Select at least three layers that can move (" + ltLive.length + " can). Use Edit > Undo to revert any partial change.")); }
+        snapshot("Distribute Layers");
+        data = { moved: ltLive.length - 2, distributed: ltLive.length, gap: 40, skipped: [] };
+      } else if (fn === "mfLtSequence") {
+        snapshot("Sequence Layers");
+        var starts = MF.layerTools.sequenceStarts(ltLive, { mode: args.mode, step: args.step, overlap: args.overlap, from: args.from, time: demo.comp.time });
+        ltLive.forEach(function (L, k) { var len = L.outPoint - L.inPoint; L.inPoint = starts[k]; L.outPoint = starts[k] + len; });
+        data = { sequenced: ltLive.length, end: ltLive.length ? ltLive[ltLive.length - 1].outPoint : 0, skipped: [] };
+      } else if (fn === "mfLtTrim") {
+        snapshot("Trim Layers");
+        var pad = Math.max(0, Number(args.pad) || 0), times = [];
+        demo.props.forEach(function (pr) { pr.keys.forEach(function (k) { times.push(k.time); }); });
+        ltLive.forEach(function (L) {
+          if (args.to === "keys" && times.length) { L.inPoint = Math.min.apply(null, times) - pad; L.outPoint = Math.max.apply(null, times) + pad; }
+          else { L.inPoint = 0; L.outPoint = demo.comp.duration; }
+        });
+        data = { trimmed: ltLive.length, skipped: [] };
+      } else if (fn === "mfLtNullAtCenter") {
+        snapshot("Null at Center");
+        var base = args.name ? String(args.name).substr(0, 60) : "MF Null", nm = base, n2 = 2;
+        while (demo.layers.some(function (L) { return L.name === nm; })) { nm = base + " " + n2++; }
+        var nIndex = demo.layers.reduce(function (m, L) { return Math.max(m, L.index); }, 0) + 1;
+        demo.layers.push({ index: nIndex, name: nm, type: "null", locked: false, inPoint: 0, outPoint: demo.comp.duration, modifiers: [] });
+        data = { name: nm, index: nIndex, center: [demo.comp.width / 2, demo.comp.height / 2], measured: ltLive.length, parented: args.parent ? ltLive.length : 0, skipped: [] };
+      } else if (fn === "mfLtRename") {
+        snapshot("Rename Layers");
+        var plan = MF.layerTools.renamePlan(demo.layers, args), renamed = 0;
+        plan.forEach(function (pl) {
+          var L = demo.layers.filter(function (x) { return x.index === pl.index; })[0];
+          if (!pl.skipped && L.name !== pl.to) { L.name = pl.to; renamed++; }
+        });
+        data = { renamed: renamed, names: plan.map(function (pl) { return pl.to; }), skipped: plan.filter(function (pl) { return pl.skipped; }).map(function (pl) { return { name: pl.from, reason: pl.skipped }; }) };
+      } else {
+        return Promise.reject(new Error("Unknown host call: " + fn));
+      }
     } else {
       return Promise.reject(new Error("Unknown host call: " + fn));
     }

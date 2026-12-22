@@ -119,8 +119,14 @@ function makeAE(kind = KIND, opts = {}) {
     p.setValuesAtTimes = (ts, vs) => { p.keys = ts.map((t, i) => ({ t, v: vs[i], inType: KeyframeInterpolationType.LINEAR, outType: KeyframeInterpolationType.LINEAR })); };
     p.valueAtTime = (t) => {
       if (p.lazyError && p.expression) p.expressionError = p.lazyError;
-      return typeof p.sampler === "function" ? p.sampler(t) : p.keys[0].v;
+      if (typeof p.sampler === "function") return p.sampler(t);
+      return p.keys.length ? p.keys[0].v : p.staticValue;
     };
+    /* A property without keyframes holds one value; After Effects refuses setValue once it has keys. */
+    p.staticValue = opts.value;
+    Object.defineProperty(p, "value", { get: () => p.valueAtTime(0) });
+    p.setValue = (v) => { if (p.keys.length) throw new Error("setValue on a property with keyframes"); p.staticValue = v; };
+    p.setValueAtKey = (i, v) => { p.keys[i - 1].v = v; };
     return p;
   }
 
@@ -139,7 +145,8 @@ function makeAE(kind = KIND, opts = {}) {
   function layer(index, name, Klass, props, extra = {}) {
     const L = Object.create(Klass.prototype);
     Object.assign(L, { name, locked: false, nullLayer: false, adjustmentLayer: false, source: null, hasVideo: true, threeDLayer: false,
-      comment: "", enabled: true, inPoint: 0 }, extra);
+      comment: "", enabled: true, inPoint: 0, outPoint: 10, parent: null, rect: { left: 0, top: 0, width: 100, height: 100 } }, extra);
+    L.sourceRectAtTime = () => L.rect;
     /* Like After Effects: the index follows the stack, and moving a layer in time moves its keyframes. */
     Object.defineProperty(L, "index", { get: () => { const i = comp.layers.indexOf(L); return i >= 0 ? i + 1 : index; } });
     let startTime = 0;
@@ -149,6 +156,7 @@ function makeAE(kind = KIND, opts = {}) {
         const d = v - startTime;
         startTime = v;
         L.inPoint += d;
+        L.outPoint += d;
         transformProps().forEach((p) => p.keys.forEach((k) => { k.t += d; }));
       }
     });
@@ -179,7 +187,8 @@ function makeAE(kind = KIND, opts = {}) {
   }
 
   const comp = Object.create(CompItem.prototype);
-  Object.assign(comp, { name: "Comp 1", width: 1920, height: 1080, pixelAspect: 1, frameRate: 30, frameDuration: 1 / 30, duration: 10, time: 0, layers: [], selectedLayers: [] });
+  Object.assign(comp, { name: "Comp 1", width: 1920, height: 1080, pixelAspect: 1, frameRate: 30, frameDuration: 1 / 30, duration: 10, time: 0, layers: [], selectedLayers: [],
+    workAreaStart: 1, workAreaDuration: 4 });
   comp.layer = (i) => comp.layers[i - 1];
   Object.defineProperty(comp, "numLayers", { get: () => comp.layers.length });
   /* New shape layers: a Position to animate and an Effects group; no shape contents. */
@@ -192,8 +201,19 @@ function makeAE(kind = KIND, opts = {}) {
     comp.layers.unshift(L);           /* new layers go on top, as in After Effects */
     return L;
   };
+  /* New nulls: 100 x 100, anchored at their center, on top, as long as the comp. */
+  const addNull = () => {
+    const L = layer(1, "Null 1", ShapeLayer, [
+      prop("Anchor Point", { matchName: "ADBE Anchor Point", dims: 2, value: [50, 50] }),
+      prop("Position", { matchName: "ADBE Position", dims: 2, spatial: true, value: [comp.width / 2, comp.height / 2] }),
+      prop("Scale", { matchName: "ADBE Scale", dims: 2, value: [100, 100] }),
+      prop("Rotation", { matchName: "ADBE Rotate Z", value: 0 })
+    ], { nullLayer: true, outPoint: comp.duration });
+    comp.layers.unshift(L);
+    return L;
+  };
   let layerList = comp.layers;
-  Object.defineProperty(comp, "layers", { get: () => layerList, set: (v) => { layerList = v; v.addShape = addShape; } });
+  Object.defineProperty(comp, "layers", { get: () => layerList, set: (v) => { layerList = v; v.addShape = addShape; v.addNull = addNull; } });
   comp.layers = layerList;
 
   /* Project panel: folders only. */
@@ -280,7 +300,7 @@ test("selection lists only selected keyframes, with their ease and interpolation
   assert.equal(r.ok, true);
   const d = r.data;
   assert.equal(d.comp.fps, 30);
-  assert.deepEqual(plain(d.layers[0]), { index: 1, name: "Card", type: "shape", locked: false });
+  assert.deepEqual(plain(d.layers[0]), { index: 1, name: "Card", type: "shape", locked: false, inPoint: 0, outPoint: 10 });
   const p = d.props.find((x) => x.name === "Position");
   assert.deepEqual(p.path, [1, 1]);
   assert.equal(p.numKeys, 2);
@@ -851,4 +871,324 @@ test("the panel's live update with a real preset keeps the drop time when the de
   const op = ae.comp.layers[0].property("ADBE Transform Group").property("ADBE Opacity");
   assert.equal(op.keys.filter((k) => k.t > 0.1 && k.t < 2.45).length, 0, "the old keys at 2.2 s are gone");
   assert.ok(op.keys.some((k) => Math.abs(k.t - 2.5) < 1e-6), "new keys start at 2.5 s");
+});
+
+/* ---------- Layer Toolkit ---------- */
+
+/*
+ * A 2D layer whose box is rect (layer space) drawn at pos with the anchor at ap.
+ * o: { pos, ap, rect, scale, rot, posKeys, Klass, extra }
+ */
+function tkLayer(ae, name, o = {}) {
+  const pos = ae.prop("Position", { matchName: "ADBE Position", dims: 2, spatial: true, value: o.pos || [0, 0], keys: o.posKeys || [] });
+  const L = ae.layer(0, name, o.Klass || ae.ShapeLayer, [
+    ae.prop("Anchor Point", { matchName: "ADBE Anchor Point", dims: 2, value: o.ap || [0, 0] }),
+    pos,
+    ae.prop("Scale", { matchName: "ADBE Scale", dims: 2, value: o.scale || [100, 100] }),
+    ae.prop("Rotation", { matchName: "ADBE Rotate Z", value: o.rot || 0 })
+  ], Object.assign({ rect: o.rect || { left: 0, top: 0, width: 100, height: 50 } }, o.extra || {}));
+  L.pos = pos;
+  return L;
+}
+/* A comp holding these layers (top first), all selected in the given order. */
+function tkScene(build, selectOrder) {
+  const ae = makeAE();
+  const layers = build(ae);
+  ae.comp.layers = layers;
+  ae.comp.selectedLayers = selectOrder ? selectOrder(layers) : layers.slice();
+  return { ae, layers };
+}
+const posOf = (L) => L.pos.valueAtTime(0);
+const near = (a, b, msg) => {
+  const A = [].concat(a), B = [].concat(b);
+  assert.equal(A.length, B.length, msg);
+  A.forEach((v, i) => assert.ok(Math.abs(v - B[i]) < 1e-6, `${msg || ""} got ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`));
+};
+
+test("align left lines up the left edges of the selection; anchor point and scale count", () => {
+  const { ae, layers: [a, b, c] } = tkScene((ae) => [
+    tkLayer(ae, "A", { pos: [300, 100] }),
+    tkLayer(ae, "B", { pos: [500, 200], ap: [50, 25] }),             /* box 450..550 */
+    tkLayer(ae, "C", { pos: [900, 300], scale: [200, 100] })           /* box 900..1100 */
+  ]);
+  const r = call(ae, "mfLtAlign", { edge: "left", to: "selection" });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual([r.data.moved, r.data.to], [2, "selection"]);
+  near(posOf(a), [300, 100]);
+  near(posOf(b), [350, 200], "B's left edge moved from 450 to 300");
+  near(posOf(c), [300, 300]);
+  assert.equal(ae.log.undoGroups.at(-1), "MotionForge: Align Layers");
+  assert.equal(ae.log.undoOpen, 0);
+});
+
+test("align centers and bottoms against the comp, and a rotated layer uses its turned box", () => {
+  const { ae, layers: [a] } = tkScene((ae) => [tkLayer(ae, "A", { pos: [10, 10] })]);
+  const r = call(ae, "mfLtAlign", { edge: "hcenter", to: "selection" });
+  assert.equal(r.data.to, "comp", "one layer aligns to the comp");
+  near(posOf(a), [910, 10], "box center 960");
+  call(ae, "mfLtAlign", { edge: "bottom", to: "comp" });
+  near(posOf(a), [910, 1030]);
+  const t = tkScene((ae) => [tkLayer(ae, "R", { pos: [500, 500], ap: [50, 25], rot: 90 })]);
+  call(t.ae, "mfLtAlign", { edge: "top", to: "comp" });
+  near(posOf(t.layers[0]), [500, 50], "turned 90 degrees, the 100 x 50 box is 50 wide and 100 tall");
+  call(t.ae, "mfLtAlign", { edge: "vcenter", to: "comp" });
+  near(posOf(t.layers[0]), [500, 540]);
+});
+
+test("bounds follow the anchor, scale and clockwise rotation, as After Effects draws them", () => {
+  /* Anchor at the top-left corner, turned 90 degrees clockwise: the box hangs down and to the left. */
+  const t = tkScene((ae) => [tkLayer(ae, "Turned", { pos: [500, 500], ap: [0, 0], rot: 90 })]);
+  call(t.ae, "mfLtAlign", { edge: "top", to: "comp" });
+  call(t.ae, "mfLtAlign", { edge: "left", to: "comp" });
+  near(posOf(t.layers[0]), [50, 0], "box was 450..500 x 500..600");
+  /* Centered anchor, squeezed to 50% wide and stretched to 200% tall: a 50 x 100 box. */
+  const s = tkScene((ae) => [tkLayer(ae, "Scaled", { pos: [500, 500], ap: [50, 25], scale: [50, 200] })]);
+  call(s.ae, "mfLtAlign", { edge: "right", to: "comp" });
+  call(s.ae, "mfLtAlign", { edge: "bottom", to: "comp" });
+  near(posOf(s.layers[0]), [1895, 1030]);
+  /* An expression that is switched off does not stop a move. */
+  const e = tkScene((ae) => [tkLayer(ae, "Off", { pos: [500, 500] })]);
+  e.layers[0].pos.expression = "wiggle(1, 1)";
+  e.layers[0].pos.expressionEnabled = false;
+  assert.equal(call(e.ae, "mfLtAlign", { edge: "left", to: "comp" }).data.moved, 1);
+});
+
+test("align moves every Position keyframe by the same amount, and works on separated X/Y", () => {
+  const { ae, layers: [a, b] } = tkScene((ae) => [
+    tkLayer(ae, "Keyed", { posKeys: [{ t: 0, v: [200, 0] }, { t: 1, v: [600, 50] }] }),
+    tkLayer(ae, "Still", { pos: [100, 0] })
+  ]);
+  call(ae, "mfLtAlign", { edge: "left", to: "selection" });
+  assert.deepEqual(plain(a.pos.keys.map((k) => k.v)), [[100, 0], [500, 50]], "the motion keeps its shape");
+  near(posOf(b), [100, 0]);
+
+  const s = tkScene((ae) => {
+    const L = tkLayer(ae, "Split", { pos: [0, 0] });
+    const x = ae.prop("X Position", { matchName: "ADBE Position_0", value: 700 });
+    const y = ae.prop("Y Position", { matchName: "ADBE Position_1", keys: [{ t: 0, v: 40 }, { t: 1, v: 90 }] });
+    L.pos.dimensionsSeparated = true;
+    const xf = L.property("ADBE Transform Group");
+    [x, y].forEach((p) => { xf.children.push(p); p.parentProperty = xf; });
+    L.x = x; L.y = y;
+    return [L, tkLayer(ae, "Other", { pos: [100, 400] })];
+  });
+  const r = call(s.ae, "mfLtAlign", { edge: "top", to: "selection" });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(s.layers[0].x.staticValue, 700, "X untouched by a vertical align");
+  assert.deepEqual(s.layers[0].y.keys.map((k) => k.v), [40, 90], "already the top one");
+  call(s.ae, "mfLtAlign", { edge: "right", to: "comp" });
+  assert.equal(s.layers[0].x.staticValue, 1820);
+});
+
+test("align skips what it cannot move and says why; the rest still align", () => {
+  const { ae, layers } = tkScene((ae) => {
+    const par = tkLayer(ae, "Parent", { pos: [0, 0] });
+    return [
+      tkLayer(ae, "Locked", { pos: [50, 0], extra: { locked: true } }),
+      tkLayer(ae, "Child", { pos: [60, 0], extra: { parent: par } }),
+      tkLayer(ae, "3D", { pos: [70, 0], extra: { threeDLayer: true } }),
+      tkLayer(ae, "Cam", { pos: [80, 0], Klass: ae.ctx.CameraLayer }),
+      tkLayer(ae, "Expr", { pos: [90, 0] }),
+      tkLayer(ae, "Empty", { pos: [95, 0], rect: { left: 0, top: 0, width: 0, height: 0 } }),
+      tkLayer(ae, "Free1", { pos: [400, 0] }),
+      tkLayer(ae, "Free2", { pos: [800, 0] })
+    ];
+  });
+  layers[4].pos.expression = "wiggle(2, 20)";
+  layers[4].pos.expressionEnabled = true;
+  const before = layers.slice(0, 6).map(posOf);
+  const r = call(ae, "mfLtAlign", { edge: "left", to: "selection" });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.data.skipped.map((x) => x.name), ["Locked", "Child", "3D", "Cam", "Expr", "Empty"]);
+  assert.deepEqual(r.data.skipped.map((x) => x.reason), ["layer is locked", "it has a parent; align the parent instead",
+    "3D layers are not supported yet", "cameras and lights have no size", "its Position has an expression", "it is empty at the current time"]);
+  assert.deepEqual(layers.slice(0, 6).map(posOf), before, "skipped layers did not move");
+  near(posOf(layers[7]), [400, 0]);
+  assert.equal(call(ae, "mfLtAlign", { edge: "middle" }).ok, false, "unknown edge");
+});
+
+test("distribute centers spaces the middle layers evenly; the outer two stay", () => {
+  const { ae, layers } = tkScene((ae) => [0, 900, 100, 500].map((x, i) => tkLayer(ae, "L" + i, { pos: [x, 0], ap: [50, 25] })));
+  const r = call(ae, "mfLtDistribute", { axis: "x", mode: "centers" });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(layers.map((L) => posOf(L)[0]), [0, 900, 300, 600]);
+  assert.equal(r.data.moved, 2);
+});
+
+test("distribute gaps leaves equal space between edges, vertically too", () => {
+  /* heights 50, 150, 50; tops 0, 100, 400 -> span 0..450, gap (450 - 250) / 2 = 100 */
+  const { ae, layers } = tkScene((ae) => [
+    tkLayer(ae, "Top", { pos: [0, 0] }),
+    tkLayer(ae, "Tall", { pos: [0, 100], rect: { left: 0, top: 0, width: 100, height: 150 } }),
+    tkLayer(ae, "Low", { pos: [0, 400] })
+  ]);
+  const r = call(ae, "mfLtDistribute", { axis: "y", mode: "gaps" });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(layers.map((L) => posOf(L)[1]), [0, 150, 400]);
+  near(r.data.gap, 100);
+});
+
+test("distribute needs three movable layers and changes nothing otherwise", () => {
+  const { ae, layers } = tkScene((ae) => [tkLayer(ae, "A", { pos: [0, 0] }), tkLayer(ae, "B", { pos: [50, 0], extra: { locked: true } }), tkLayer(ae, "C", { pos: [500, 0] })]);
+  const r = call(ae, "mfLtDistribute", { axis: "x" });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /at least three layers that can move \(2 can\)/);
+  assert.deepEqual(layers.map((L) => posOf(L)[0]), [0, 50, 500]);
+  assert.equal(ae.log.undoOpen, 0);
+});
+
+const tkTimed = (ae, name, tin, tout, extra = {}) => {
+  const L = tkLayer(ae, name, { posKeys: [{ t: 0.2, v: [0, 0] }, { t: 0.8, v: [100, 0] }], extra });
+  L.startTime = tin;
+  L.outPoint = tout;
+  return L;
+};
+
+test("sequence staggers layers in the order you selected them, keyframes and all", () => {
+  const { ae, layers: [a, b, c] } = tkScene(
+    (ae) => [tkTimed(ae, "A", 2, 5), tkTimed(ae, "B", 0, 3), tkTimed(ae, "C", 4, 6)],
+    (ls) => [ls[1], ls[2], ls[0]]                                       /* clicked B, then C, then A */
+  );
+  const r = call(ae, "mfLtSequence", { mode: "stagger", step: 0.5 });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual([b, c, a].map((L) => L.inPoint), [0, 0.5, 1]);
+  assert.deepEqual([b, c, a].map((L) => L.outPoint), [3, 2.5, 4], "each keeps its length");
+  assert.deepEqual(c.pos.keys.map((k) => Math.round(k.t * 100) / 100), [0.7, 1.3], "keyframes travel with the layer");
+});
+
+test("sequence by stack order, chained end to end with overlap, from the playhead", () => {
+  const { ae, layers: [a, b, c] } = tkScene(
+    (ae) => [tkTimed(ae, "A", 0, 2), tkTimed(ae, "B", 0, 1), tkTimed(ae, "C", 0, 3)],
+    (ls) => [ls[2], ls[0], ls[1]]
+  );
+  ae.comp.time = 1;
+  const r = call(ae, "mfLtSequence", { mode: "chain", overlap: 0.25, order: "top", from: "playhead" });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual([a, b, c].map((L) => L.inPoint), [1, 2.75, 3.5]);
+  near(r.data.end, 6.5);
+  call(ae, "mfLtSequence", { mode: "stagger", step: 1, order: "bottom" });
+  assert.deepEqual([c, b, a].map((L) => L.inPoint), [3.5, 4.5, 5.5], "bottom layer first, starting where it is");
+});
+
+test("sequence skips locked layers and refuses a missing step", () => {
+  const { ae, layers: [a, b] } = tkScene((ae) => [tkTimed(ae, "A", 1, 2), tkTimed(ae, "B", 1, 2, { locked: true })]);
+  const r = call(ae, "mfLtSequence", { step: 0.5 });
+  assert.deepEqual(r.data.skipped, [{ name: "B", reason: "layer is locked" }]);
+  assert.equal(b.inPoint, 1);
+  assert.equal(call(ae, "mfLtSequence", { mode: "stagger" }).ok, false);
+  assert.equal(a.inPoint, 1);
+});
+
+test("trim to keyframes uses every animated property, with padding; layers without keys are skipped", () => {
+  const { ae, layers: [a, b, c] } = tkScene((ae) => {
+    const A = tkLayer(ae, "A", { posKeys: [{ t: 2, v: [0, 0] }, { t: 3, v: [9, 9] }] });
+    A.property("ADBE Transform Group").property("ADBE Scale").keys = [{ t: 1.5, v: [0, 0] }, { t: 4, v: [100, 100] }];
+    const B = tkLayer(ae, "B", {});
+    const C = tkLayer(ae, "C", { posKeys: [{ t: 2, v: [0, 0] }] });
+    return [A, B, C];
+  });
+  const r = call(ae, "mfLtTrim", { to: "keys", pad: 0.5 });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual([a.inPoint, a.outPoint], [1, 4.5]);
+  assert.deepEqual(r.data.skipped, [{ name: "B", reason: "it has no keyframes" }]);
+  assert.deepEqual([c.inPoint, c.outPoint], [1.5, 2.5], "one keyframe plus padding still makes a span");
+  assert.equal(call(ae, "mfLtTrim", { to: "keys", pad: 0 }).data.skipped[1].reason, "all its keyframes are on one frame");
+});
+
+test("trim to the work area or the comp; a late layer is trimmed in a valid order", () => {
+  const { ae, layers: [a] } = tkScene((ae) => [tkLayer(ae, "A", { extra: { inPoint: 7, outPoint: 9 } })]);
+  let order = [];
+  let inP = 7, outP = 9;
+  Object.defineProperty(a, "inPoint", { get: () => inP, set: (v) => { if (v >= outP) throw new Error("in after out"); order.push("in"); inP = v; } });
+  Object.defineProperty(a, "outPoint", { get: () => outP, set: (v) => { if (v <= inP) throw new Error("out before in"); order.push("out"); outP = v; } });
+  assert.equal(call(ae, "mfLtTrim", { to: "workArea" }).data.trimmed, 1);
+  assert.deepEqual([inP, outP], [1, 5]);
+  inP = 0.2; outP = 0.5; order = [];
+  call(ae, "mfLtTrim", { to: "workArea" });
+  assert.deepEqual(order, ["out", "in"], "out first when the new in is past the old out");
+  call(ae, "mfLtTrim", { to: "comp" });
+  assert.deepEqual([inP, outP], [0, 10]);
+});
+
+test("null at center sits at the middle of the selection, above it, spanning its time", () => {
+  const { ae, layers: [a, b, c] } = tkScene((ae) => [
+    tkLayer(ae, "Under", { pos: [0, 0] }),
+    tkLayer(ae, "A", { pos: [100, 100], extra: { inPoint: 1, outPoint: 4 } }),
+    tkLayer(ae, "B", { pos: [500, 300], extra: { inPoint: 2, outPoint: 6 } })
+  ], (ls) => [ls[2], ls[1]]);
+  const r = call(ae, "mfLtNullAtCenter", { parent: false });
+  assert.equal(r.ok, true, r.error);
+  const N = ae.comp.layers[1];
+  assert.equal(N.name, "MF Null");
+  assert.equal(r.data.index, 2, "directly above the top selected layer");
+  assert.deepEqual(ae.comp.layers.map((L) => L.name), ["Under", "MF Null", "A", "B"]);
+  near(N.property("ADBE Transform Group").property("ADBE Position").staticValue, [350, 225], "box 100..600 x 100..350");
+  assert.deepEqual([N.inPoint, N.outPoint], [1, 6]);
+  assert.equal(b.parent, null, "not parented unless asked");
+  assert.equal(call(ae, "mfLtNullAtCenter", {}).data.name, "MF Null 2", "never reuses a name");
+  assert.ok(a && c);
+});
+
+test("null at center parents layers without a parent; others keep theirs, with a reason", () => {
+  const { ae, layers } = tkScene((ae) => {
+    const out = tkLayer(ae, "Outside", { pos: [0, 0] });
+    const p = tkLayer(ae, "P", { pos: [100, 100] });
+    const kid = tkLayer(ae, "Kid", { pos: [10, 10], extra: { parent: p } });
+    const other = tkLayer(ae, "Other", { pos: [10, 10], extra: { parent: out } });
+    const lock = tkLayer(ae, "Lock", { pos: [300, 300], extra: { locked: true } });
+    return [out, p, kid, other, lock];
+  }, (ls) => ls.slice(1));
+  const [out, p, kid, other, lock] = layers;
+  const r = call(ae, "mfLtNullAtCenter", { parent: true, name: "Rig" });
+  assert.equal(r.ok, true, r.error);
+  const N = ae.comp.layers.find((L) => L.name === "Rig");
+  assert.equal(p.parent, N);
+  assert.equal(kid.parent, p, "its parent is in the selection and now carries it");
+  assert.equal(other.parent, out);
+  assert.equal(lock.parent, null);
+  assert.equal(r.data.parented, 1);
+  assert.deepEqual(r.data.skipped.map((x) => x.name + ": " + x.reason), ["Other: it already has a parent (Outside)", "Lock: layer is locked"]);
+  near(N.property("ADBE Transform Group").property("ADBE Position").staticValue, [150, 125], "only P could be measured");
+});
+
+test("rename numbers top to bottom whatever the selection order; # pads, locked keep their name", () => {
+  const { ae, layers } = tkScene((ae) => ["Shape Layer 3", "Shape Layer 2", "Logo", "Shape Layer 1"].map((n, i) =>
+    tkLayer(ae, n, { extra: { locked: i === 2 } })), (ls) => [ls[3], ls[0], ls[2], ls[1]]);
+  const r = call(ae, "mfLtRename", { base: "Card ##", start: 1 });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(layers.map((L) => L.name), ["Card 01", "Card 02", "Logo", "Card 03"]);
+  assert.deepEqual([r.data.renamed, r.data.skipped.length], [3, 1]);
+  call(ae, "mfLtRename", { find: "card", replace: "Tile", prefix: "UI ", suffix: " #", start: 10, step: 5 });
+  assert.deepEqual(layers.map((L) => L.name), ["UI Tile 01 10", "UI Tile 02 15", "Logo", "UI Tile 03 20"]);
+  call(ae, "mfLtRename", { find: "UI Tile ", replace: "", matchCase: true });
+  assert.deepEqual(layers.map((L) => L.name), ["01 10", "02 15", "Logo", "03 20"]);
+  const e = call(ae, "mfLtRename", { find: "0", replace: "", base: " " });
+  assert.deepEqual(e.data.skipped.map((x) => x.reason), ["the new name would be empty", "the new name would be empty", "layer is locked", "the new name would be empty"]);
+});
+
+test("the panel's rename preview gives exactly the host's names", () => {
+  const LT = require("../core/layertools.js");
+  const names = ["Shape Layer 1", "shape LAYER 2", "Title", "  Spaced  ", "aaaa", "Ünïcode ✓"];
+  const cases = [
+    {}, { base: "Card ##" }, { base: "# of ###", start: 7, step: 3 }, { find: "shape layer", replace: "Box" },
+    { find: "Shape", replace: "X", matchCase: true }, { prefix: "  ", suffix: " #", start: 0 }, { find: "aa", replace: "a" },
+    { find: "a", replace: "aa" }, { base: "", find: "", step: "" }, { base: "x".repeat(300) }, { find: " ", replace: "" }
+  ];
+  for (const opts of cases) {
+    const { ae, layers } = tkScene((ae) => names.map((n) => tkLayer(ae, n)));
+    const plan = LT.renamePlan(layers.map((L) => ({ index: L.index, name: L.name, locked: false })), opts);
+    call(ae, "mfLtRename", opts);
+    assert.deepEqual(layers.map((L) => L.name), plan.map((x) => x.skipped ? x.from : x.to), JSON.stringify(opts));
+  }
+});
+
+test("every toolkit action needs a selection and says so", () => {
+  const { ae } = tkScene((ae) => [tkLayer(ae, "A")], () => []);
+  for (const [fn, a] of [["mfLtAlign", { edge: "left" }], ["mfLtDistribute", {}], ["mfLtSequence", { step: 1 }], ["mfLtTrim", {}], ["mfLtNullAtCenter", {}], ["mfLtRename", { base: "x" }]]) {
+    const r = call(ae, fn, a);
+    assert.equal(r.ok, false, fn);
+    assert.match(r.error, /Select at least one layer first/, fn);
+  }
+  assert.equal(ae.comp.layers.length, 1, "no null was made");
+  assert.equal(ae.log.undoOpen, 0);
 });

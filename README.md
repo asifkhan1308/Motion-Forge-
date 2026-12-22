@@ -44,6 +44,15 @@ plugs into, plus three studios:
   keyframes as native After Effects ease. Read copies the ease already on two
   neighbouring keyframes. Shift snaps a handle to a 0.05 grid; Alt mirrors the
   other handle. No expression, so it stays editable in the Graph Editor.
+- **Layers.** A toolkit for the selected layers, each action one Edit > Undo
+  step: align (edges or centers, to the selection or the comp) and distribute
+  (even centers or even gaps) using each layer's visible box, keyframed
+  Position included; sequence in time (stagger by a step, or end to end with an
+  overlap, in selection or stack order, from the first layer or the playhead);
+  trim to the keyframes (with padding), the work area or the comp; add a null at
+  the selection's center and parent to it; batch rename with find and replace,
+  prefix, suffix and `#` numbering, with a live preview. Locked, 3D and
+  parented layers are skipped with the reason shown.
 - **Library.** Your saved presets plus the built-in springs, kept in
   `<user data>/MotionForge/presets.json` (under UXP, in the plugin's own data
   folder). Export and import as plain JSON files.
@@ -158,6 +167,14 @@ SaaS Kit timeline (CEP panel, then UXP):
 32. [ ] Auto-Sequence → components play one after another; the comp grows if needed; the modifier stays put.
 33. [ ] Clear → MotionForge's layers are gone, your layer and its keyframes remain; Edit > Undo brings everything back.
 34. [ ] Change the comp size, frame rate or name in the panel → the active comp changes; dragging the stage scrubber moves the After Effects playhead.
+35. [ ] Layers tab: select three shape or text layers of different sizes, one scaled and one rotated. Align Left, then Middle → their visible edges and centers line up, as in After Effects' Align panel. Edit > Undo takes back one click each.
+36. [ ] Give one of them Position keyframes, align again → the whole motion path shifts; nothing else about the animation changes.
+37. [ ] Space centers ↔ and Equal gaps ↕ with three or more layers → the outer two stay put; with two selected, the buttons are off.
+38. [ ] Sequence: stagger 0.1 s in the order you clicked, then End to end with 0.25 s overlap, Top to bottom → layers move whole (keyframes and trims with them).
+39. [ ] Trim to keyframes with 5 frames padding → each layer starts and ends 5 frames outside its first and last keyframe; a layer with no keyframes is skipped with a reason.
+40. [ ] Add null at center with Parent on → a null appears just above the top selected layer at the middle of the selection, and the layers follow it when you move it, without jumping.
+41. [ ] Batch rename "Card ##" → the preview and the result match (Card 01, Card 02 … top to bottom); a locked layer keeps its name.
+42. [ ] Try a layer that is 3D, parented or locked, and a camera → each is skipped with its reason in the message; the rest still change.
 
 ## How it is built
 
@@ -170,9 +187,10 @@ core/                  pure JavaScript, no After Effects calls
   sequence.js          seeded random and stagger timing (used by the Sequence studio next)
   presets.js           preset schema v1, validation, import/export
   rig.js               builds the spring expression from spring.js itself
+  layertools.js        Layers tab rename preview and sequence sketch (same rules as the host)
 host/hostscript.jsx    the only code that touches the project (ExtendScript, ES3); edit this one
 host/aehost.js         GENERATED from hostscript.jsx for UXP (npm run gen:uxp); do not edit
-panel/                 UI shell and studios (Springs, Curves, Library)
+panel/                 UI shell and studios (Springs, Curves, Layers, Library, …)
   js/host.js           MF.host: the one bridge studios use; picks a backend at load
   js/backends/         cep.js, uxp.js, preview.js: everything runtime-specific
 test/                  automated tests: npm install && npm test
@@ -202,6 +220,10 @@ the `ZXPSignCmd` commands to turn it into a signed `.zxp` (CEP). For UXP, load
 the same folder in UXP Developer Tool and use **Package** to make a `.ccx`.
 
 ## Changes in 0.2.1
+
+- **New Layers tab:** align, distribute, sequence, trim, null at center and
+  batch rename for the selected layers (checklist 35–42). The rename preview
+  uses the same rules as the host; a test keeps them identical.
 
 - **Non-English After Effects:** spring rigs now read their sliders by index
   instead of by the English name "Slider", so they work in every language.
@@ -258,6 +280,9 @@ the same folder in UXP Developer Tool and use **Package** to make a `.ccx`.
   registry faked, and checked by hand for Windows PowerShell 5.1. Its first
   run on a real Windows machine is part of that test.
 - No macOS installer yet; use the steps by hand.
+- Layers: align and distribute work on 2D layers without a parent and measure
+  at the playhead; 3D and parented layers are skipped for now. A Position with
+  an active expression is skipped rather than fought.
 - UXP is a draft. The app id `AEFT` and minimum version 26.0 in `manifest.json`
   are unconfirmed, and preset saves under UXP are not crash-safe yet (CEP writes
   a temporary file and renames it; UXP writes in place).
