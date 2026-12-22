@@ -3157,3 +3157,25 @@ main.view-expressions {
 .lt-rename .to { color: var(--text); }
 .lt-rename li.same .to, .lt-rename li.skip .to { color: var(--text-faint); }
 .lt-rename li.empty { display: block; color: var(--text-faint); }
+
+/* ---------- Self-test ---------- */
+.st-section { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.st-summary { font-size: 11.5px; color: var(--text-dim); margin: 8px 0 4px; }
+.st-summary.pass { color: var(--ok, #7fd19b); }
+.st-summary.fail { color: var(--warn, #e0b45a); }
+.st-list { list-style: none; margin: 0 0 8px; padding: 0; font-size: 11.5px; }
+.st-list li { padding: 1px 0; }
+.st-list li.pass b { color: var(--ok, #7fd19b); }
+.st-list li.fail b { color: var(--bad, #e2685f); }
+.st-list .why { color: var(--text-faint); }
+.st-report {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--text);
+  font: 10.5px var(--mono);
+  padding: 6px;
+  margin-bottom: 6px;
+  resize: vertical;
+}
