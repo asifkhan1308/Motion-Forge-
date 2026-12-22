@@ -367,6 +367,11 @@ main.view-saas {
   border-right: 1px solid var(--line);
 }
 
+/* Only the template grid gives up height; the search, filters and tabs above it never squash. */
+.saas-pane-library > * { flex-shrink: 0; }
+.saas-pane-library > .saas-grid,
+.saas-pane-library > .saas-list-view { flex-shrink: 1; }
+
 .saas-pane-studio {
   display: flex;
   flex-direction: column;
@@ -557,10 +562,13 @@ main.view-saas {
 /* Preset Card Grid */
 .saas-grid {
   flex: 1;
-  min-height: 0;
+  min-height: 260px;
   overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+  /* Rows hold their cards' full height. With auto rows, cards (overflow:
+     hidden) collapsed to 2px when the grid was a shrunk flex item. */
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 12px;
   padding-bottom: 20px;
@@ -1287,6 +1295,8 @@ main.view-saas {
   .expr-workspace {
     grid-template-columns: 1fr;
     height: auto;
+    /* Stacked panes take their full height; main scrolls instead. */
+    flex-shrink: 0;
   }
   .saas-pane-library,
   .expr-pane-library {
