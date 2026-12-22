@@ -121,3 +121,13 @@ test("theme tokens follow the host's brightness", () => {
   assert.equal(light["--text"], "#1d1d1f");
   assert.equal(dark["--text"], "#dcdcde");
 });
+
+test("the SaaS Kit grid keeps its cards at full height", () => {
+  /* Regression: with auto rows the cards (overflow: hidden) collapsed to 2px,
+     so the template grid showed only lines. */
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "../panel/css/panel.css"), "utf8");
+  const rule = css.match(/\n\.saas-grid \{([^}]*)\}/);
+  assert.ok(rule, ".saas-grid rule exists");
+  assert.match(rule[1], /grid-auto-rows:\s*max-content/);
+  assert.doesNotMatch(rule[1], /min-height:\s*0\b/, "a grid that can shrink to nothing hides every template");
+});

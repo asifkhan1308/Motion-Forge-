@@ -6,7 +6,7 @@
 (function (MF) {
   "use strict";
 
-  var HOST_VERSION = "0.2.1";
+  var HOST_VERSION = "0.3.0";
 
   function key(index, time, value, outEase, inEase) {
     var dims = typeof value === "number" ? 1 : (value.length === 2 ? 1 : value.length);
@@ -546,8 +546,28 @@
     }
   };
 
+  /*
+   * A pretend store, so the license flow can be tried in a browser. Keys
+   * starting 11111111 are good, 22222222 refunded, 33333333 unreachable;
+   * any other well-formed key is unknown.
+   */
+  var net = {
+    postForm: function (url, fields) {
+      var k = String(fields.license_key || "");
+      return new Promise(function (resolve) {
+        setTimeout(function () {
+          if (/^11111111/.test(k)) { resolve({ status: 200, body: { success: true, uses: 1, purchase: { email: "preview@example.com" } } }); }
+          else if (/^22222222/.test(k)) { resolve({ status: 200, body: { success: true, uses: 1, purchase: { refunded: true } } }); }
+          else if (/^33333333/.test(k)) { resolve({ status: 0, body: null }); }
+          else { resolve({ status: 404, body: { success: false, message: "That license does not exist for the provided product." } }); }
+        }, 200);
+      });
+    }
+  };
+
   function create() {
-    return { kind: "preview", callProject: callProject, theme: theme, fs: fs };
+    return { kind: "preview", callProject: callProject, theme: theme, fs: fs, net: net,
+      openURL: function (url) { window.open(url, "_blank"); } };
   }
 
   window.MF = window.MF || {};

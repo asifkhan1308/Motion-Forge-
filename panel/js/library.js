@@ -39,9 +39,12 @@
       MF.presets.BUILT_IN.forEach(function (p) { builtIn.appendChild(item(p, false)); });
     }
 
+    var lic = MF.license ? MF.license.section() : null;
+    if (lic) { root.appendChild(lic); }
     root.appendChild(el("div", { class: "section" }, [el("div", { class: "section-title", text: "My presets" }), mine]));
     root.appendChild(el("div", { class: "section" }, [el("div", { class: "section-title", text: "Built-in springs" }), builtIn]));
     root.appendChild(el("p", { class: "hint", text: "Saved in " + MF.store.location() + ". Export files are plain JSON (format motionforge-presets, schema v1) to share with a team or keep as a backup." }));
+    if (MF.selfTestSection) { root.appendChild(MF.selfTestSection()); }
     root.appendChild(el("div", { class: "actions" }, [
       el("button", { class: "btn", type: "button", onclick: MF.store.importFile }, ["Import…"]),
       el("button", { class: "btn", type: "button", onclick: MF.store.exportFile }, ["Export all…"])
@@ -49,7 +52,7 @@
 
     render();
     var unsub = MF.store.onChange(render);
-    return { onSelection: function () {}, unmount: unsub };
+    return { onSelection: function () {}, unmount: function () { unsub(); if (lic && lic._unmount) { lic._unmount(); } } };
   }
 
   MF.modules = MF.modules || [];

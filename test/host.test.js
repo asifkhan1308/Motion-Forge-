@@ -104,7 +104,8 @@ function makeAE(kind = KIND, opts = {}) {
       p.keys[i - 1].inEase = a; p.keys[i - 1].outEase = b;
     };
     p.setInterpolationTypeAtKey = (i, a, b) => { p.keys[i - 1].inType = a; p.keys[i - 1].outType = b; };
-    p.removeKey = (i) => { p.keys.splice(i - 1, 1); };
+    /* Like After Effects: removing the last keyframe leaves the property holding that keyframe's value. */
+    p.removeKey = (i) => { const [k] = p.keys.splice(i - 1, 1); if (!p.keys.length && k) p.staticValue = k.v; };
     p.setValueAtTime = (t, v) => {
       const at = p.keys.findIndex((k) => Math.abs(k.t - t) < 1e-9);
       if (at >= 0) { p.keys[at].v = v; return; }
@@ -127,7 +128,30 @@ function makeAE(kind = KIND, opts = {}) {
     Object.defineProperty(p, "value", { get: () => p.valueAtTime(0) });
     p.setValue = (v) => { if (p.keys.length) throw new Error("setValue on a property with keyframes"); p.staticValue = v; };
     p.setValueAtKey = (i, v) => { p.keys[i - 1].v = v; };
+    /* Selecting a property adds it to its layer's selectedProperties; selecting a key adds it to selectedKeys. */
+    Object.defineProperty(p, "selected", {
+      get: () => { const L = ownerLayer(p); return !!L && L.selectedProperties.includes(p); },
+      set: (v) => {
+        const L = ownerLayer(p);
+        if (!L) return;
+        L.selectedProperties = L.selectedProperties.filter((x) => x !== p);
+        if (v) L.selectedProperties.push(p); else p.selectedKeys = [];
+      }
+    });
+    p.setSelectedAtKey = (i, v) => { p.selectedKeys = p.selectedKeys.filter((k) => k !== i); if (v) { p.selectedKeys.push(i); p.selectedKeys.sort((a, b) => a - b); } };
     return p;
+  }
+
+  function ownerLayer(p) { let q = p.parentProperty; while (q && q.parentProperty) q = q.parentProperty; return q && q.selectedProperties ? q : null; }
+
+  /* Shape contents: any group or property After Effects would add, holding what setValue gives it. */
+  function vectorNode(matchName) {
+    const n = { name: matchName, matchName, propertyType: PropertyType.NAMED_GROUP, children: [], numProperties: 0, value: null };
+    n.canAddProperty = () => true;
+    n.addProperty = (mn) => addChild(n, vectorNode(mn));
+    n.property = (k) => n.children.find((c) => c.matchName === k || c.name === k) || addChild(n, vectorNode(k));
+    n.setValue = (v) => { n.value = v; };
+    return n;
   }
 
   function effectParade() {
@@ -183,6 +207,14 @@ function makeAE(kind = KIND, opts = {}) {
     L.property = (k) => (typeof k === "number" ? L.children[k - 1] : L.children.find((c) => c.name === k || c.matchName === k));
     L.numProperties = 2;
     L.selectedProperties = [];
+    Object.defineProperty(L, "selected", {
+      get: () => comp.selectedLayers.includes(L),
+      set: (v) => {
+        comp.selectedLayers = comp.selectedLayers.filter((x) => x !== L);
+        if (v) comp.selectedLayers.push(L);
+        else { L.selectedProperties.forEach((q) => { q.selectedKeys = []; }); L.selectedProperties = []; }
+      }
+    });
     return L;
   }
 
@@ -194,10 +226,15 @@ function makeAE(kind = KIND, opts = {}) {
   /* New shape layers: a Position to animate and an Effects group; no shape contents. */
   const addShape = () => {
     const L = layer(1, "Shape Layer", ShapeLayer, [
+      prop("Anchor Point", { matchName: "ADBE Anchor Point", dims: 2, value: [0, 0] }),
       prop("Position", { matchName: "ADBE Position", dims: 2, spatial: true, keys: [{ t: 0, v: [960, 540] }] }),
       prop("Scale", { matchName: "ADBE Scale", dims: 2, keys: [{ t: 0, v: [100, 100] }] }),
-      prop("Opacity", { matchName: "ADBE Opacity", keys: [{ t: 0, v: 100 }] })
+      prop("Opacity", { matchName: "ADBE Opacity", keys: [{ t: 0, v: 100 }] }),
+      prop("Rotation", { matchName: "ADBE Rotate Z", value: 0 })
     ]);
+    const contents = vectorNode("ADBE Root Vectors Group");
+    L.children.push(contents);
+    contents.parentProperty = L; contents.propertyIndex = 3;
     comp.layers.unshift(L);           /* new layers go on top, as in After Effects */
     return L;
   };
@@ -218,15 +255,26 @@ function makeAE(kind = KIND, opts = {}) {
 
   /* Project panel: folders only. */
   const projectItems = [];
+  let nextItemId = 100;
+  const track = (it) => { it.id = nextItemId++; it.remove = () => { projectItems.splice(projectItems.indexOf(it), 1); }; projectItems.push(it); return it; };
   const items = {
     addFolder(name) {
       const f = Object.create(FolderItem.prototype);
       Object.assign(f, { name, parentFolder: null, item: () => null });
       Object.defineProperty(f, "numItems", { get: () => 0 });
-      projectItems.push(f);
-      return f;
+      return track(f);
+    },
+    /* Test-only: footage (a solid, an image) that nothing uses yet. */
+    addFootage(name) { const f = { name, usedIn: [] }; return track(f); },
+    /* One comp at a time: a new comp replaces the mock's comp, empty, and becomes the active item. */
+    addComp(name, w, h, pa, dur, fps) {
+      Object.assign(comp, { name, width: w, height: h, pixelAspect: pa, duration: dur, frameRate: fps, frameDuration: 1 / fps, time: 0, comment: "", selectedLayers: [] });
+      comp.layers = [];
+      if (!projectItems.includes(comp)) track(comp);
+      return comp;
     }
   };
+  comp.openInViewer = () => comp;
 
   const app = {
     version: "24.0.0",
@@ -281,7 +329,7 @@ const fxNames = (L) => L.property("ADBE Effect Parade").children.map((c) => c.na
 test("every call returns { ok, data } or { ok:false, error }", () => {
   const { ae } = scene();
   const ping = call(ae, "mfPing");
-  assert.deepEqual(plain(ping), { ok: true, data: { version: "0.2.1", appVersion: "24.0.0" } });
+  assert.deepEqual(plain(ping), { ok: true, data: { version: "0.3.0", appVersion: "24.0.0" } });
   if (KIND === "cep") {
     const bad = JSON.parse(ae.ctx.mfApplySpring(encodeURIComponent("{not json")));
     assert.equal(bad.ok, false);
@@ -1191,4 +1239,101 @@ test("every toolkit action needs a selection and says so", () => {
   }
   assert.equal(ae.comp.layers.length, 1, "no null was made");
   assert.equal(ae.log.undoOpen, 0);
+});
+
+/* ---------- Self-test: the panel's runner, end to end, against this host ---------- */
+
+function selfTestDeps(ae) {
+  const ctx = { window: {}, performance: { now: () => 0 } };
+  ctx.window.MF = { ui: { el: () => ({}), round: (v, d) => Math.round(v * 10 ** d) / 10 ** d },
+    easing: require("../core/easing.js"), spring: require("../core/spring.js"), presets: require("../core/presets.js"), rig: require("../core/rig.js") };
+  vm.createContext(ctx);
+  for (const f of ["springs.js", "curves.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "../panel/js", f), "utf8"), ctx);
+  const mods = Object.fromEntries(ctx.window.MF.modules.map((m) => [m.id, m]));
+  const calls = [];
+  return {
+    calls,
+    call: (fn, args) => {
+      calls.push(fn);
+      const r = call(ae, fn, args || {});
+      assert.equal(ae.log.undoOpen, 0, fn + " left an undo group open");
+      return r.ok ? Promise.resolve(r.data) : Promise.reject(new Error(fn + ": " + r.error));
+    },
+    rig: ctx.window.MF.rig, spring: ctx.window.MF.spring, presets: ctx.window.MF.presets,
+    saas: require("../core/saas.js"), composer: require("../core/composer.js"), expressions: require("../core/expressions.js"),
+    springTargets: mods.springs._targets, curveTargets: mods.curves._targets, easePayload: mods.curves._payload
+  };
+}
+
+test("the self-test runs every step against this host and cleans up after itself", async () => {
+  const ST = require("../core/selftest.js");
+  const ae = makeAE(KIND);
+  ae.ctx.app.project.items.addFolder("Your folder");        /* made before the test: cleanup must keep these */
+  ae.ctx.app.project.items.addFootage("MF logo.png");
+  const deps = selfTestDeps(ae);
+  const seen = [];
+  const report = await ST.run(deps, { cleanup: true, onStep: (r) => seen.push(r.id) });
+  const failed = report.results.filter((r) => !r.ok).map((r) => r.name + ": " + r.detail);
+  assert.deepEqual(failed, [], "every step passes against the simulated After Effects");
+  assert.equal(report.passed, report.total);
+  assert.deepEqual(seen, ST.steps(deps).map((s) => s.id), "steps report in order");
+  assert.ok(deps.calls.includes("mfApplySpring") && deps.calls.includes("mfLtRename") && deps.calls.includes("mfApplySaasPreset"));
+  const left = [];
+  for (let i = 1; i <= ae.ctx.app.project.numItems; i++) left.push(ae.ctx.app.project.item(i).name);
+  assert.deepEqual(left, ["Your folder", "MF logo.png"], "cleanup removed the scratch comp and kept the user's items");
+  const text = ST.format(report, { panel: "0.3.0", host: KIND, ae: "24.0", os: "test" });
+  assert.match(text, new RegExp("Result: " + report.total + " of " + report.total + " passed"));
+  assert.doesNotMatch(text, /FAIL/);
+});
+
+test("the self-test stops after a required step fails, and says why", async () => {
+  const ST = require("../core/selftest.js");
+  const ae = makeAE(KIND);
+  const deps = selfTestDeps(ae);
+  const real = deps.call;
+  deps.call = (fn, args) => (fn === "mfSelfTestSetup" ? Promise.reject(new Error("mfSelfTestSetup: disk full")) : real(fn, args));
+  const report = await ST.run(deps, {});
+  assert.deepEqual(report.results.map((r) => [r.id, r.ok]), [["host", true], ["setup", false]]);
+  const text = ST.format(report, {});
+  assert.match(text, /FAIL Make the scratch comp — mfSelfTestSetup: disk full/);
+  assert.match(text, /STOP  the remaining \d+ steps did not run/);
+});
+
+test("a failing check names what it found", async () => {
+  const ST = require("../core/selftest.js");
+  const ae = makeAE(KIND);
+  const deps = selfTestDeps(ae);
+  const real = deps.call;
+  deps.call = (fn, args) => real(fn, args).then((r) => (fn === "mfLtRename" ? Object.assign({}, r, { names: ["Oops"] }) : r));
+  const report = await ST.run(deps, { cleanup: true });
+  const bad = report.results.filter((r) => !r.ok);
+  assert.deepEqual(bad.map((r) => r.id), ["rename"]);
+  assert.match(bad[0].detail, /names are Oops/);
+  assert.equal(report.passed, report.total - 1, "the other steps still run");
+});
+
+test("anchor point to center keeps a keyframed, rotated layer where it was", () => {
+  const { ae, layers: [L] } = tkScene((ae) => [tkLayer(ae, "Keyed", {
+    rot: 90, rect: { left: 0, top: 0, width: 100, height: 50 },
+    posKeys: [{ t: 0, v: [100, 100] }, { t: 1, v: [300, 100] }]
+  })]);
+  const r = call(ae, "mfMoveAnchorPoint", { ax: 0.5, ay: 0.5 });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.data.moved, 1, JSON.stringify(r.data.skipped));
+  near(L.property("ADBE Transform Group").property("ADBE Anchor Point").staticValue, [50, 25]);
+  /* Anchor moved (50, 25) in the layer; turned 90 degrees that is (-25, 50) in the comp. */
+  assert.deepEqual(plain(L.pos.keys.map((k) => k.v)), [[75, 150], [275, 150]], "every Position keyframe moves; the layer does not jump");
+
+  const k = tkScene((ae) => [tkLayer(ae, "KeyedAnchor", { pos: [500, 500] })]);
+  const apK = k.layers[0].property("ADBE Transform Group").property("ADBE Anchor Point");
+  apK.keys = [{ t: 0, v: [0, 0] }, { t: 1, v: [10, 0] }];
+  assert.equal(call(k.ae, "mfMoveAnchorPoint", { ax: 0.5, ay: 0.5 }).data.moved, 1);
+  assert.deepEqual(plain(apK.keys.map((x) => x.v)), [[50, 25], [60, 25]], "a keyframed anchor shifts every keyframe");
+
+  const c = tkScene((ae) => [tkLayer(ae, "Centered", { posKeys: [{ t: 0, v: [100, 100] }, { t: 1, v: [300, 100] }] })]);
+  assert.equal(call(c.ae, "mfMoveAnchorPoint", { ax: 0.5, ay: 0.5, centerInComp: true }).data.moved, 1);
+  assert.deepEqual(plain(c.layers[0].pos.keys.map((k) => k.v)), [[960, 540], [1160, 540]], "centered at the playhead, the motion keeps its shape");
+
+  const p = tkScene((ae) => { const par = tkLayer(ae, "P"); return [tkLayer(ae, "Child", { extra: { parent: par } })]; });
+  assert.match(call(p.ae, "mfMoveAnchorPoint", { centerInComp: true }).data.skipped[0].reason, /has a parent/);
 });

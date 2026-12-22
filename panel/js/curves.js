@@ -104,9 +104,14 @@
       var list = MF.easing.PRESETS.concat(MF.store.load().filter(function (p) { return p.kind === "curve"; })
         .map(function (p) { return { id: p.id, name: p.name, curve: p.params.curve, user: true }; }));
       list.forEach(function (p) {
-        chips.appendChild(el("button", { class: "chip", type: "button", "aria-pressed": String(p.id === active),
-          onclick: function () { setCurve(p.curve, p.id); } },
-          [p.user ? el("span", { class: "user-dot" }) : null, p.name]));
+        var lockedP = !p.user && MF.license && MF.license.presetLocked(p);
+        chips.appendChild(el("button", { class: "chip" + (lockedP ? " locked" : ""), type: "button", "aria-pressed": String(p.id === active),
+          title: lockedP ? "Pro preset" : "",
+          onclick: function () {
+            if (lockedP) { MF.ui.toast("“" + p.name + "” is a Pro preset. You can still draw any curve by hand; Pro gives you the ready-made ones. Get Pro in the Library tab.", "warn"); return; }
+            setCurve(p.curve, p.id);
+          } },
+          [p.user ? el("span", { class: "user-dot" }) : null, p.name, lockedP ? el("span", { class: "chip-pro", text: "PRO" }) : null]));
       });
     }
 

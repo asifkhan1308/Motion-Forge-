@@ -15,7 +15,7 @@
 (function (MF) {
   "use strict";
 
-  var HOST_VERSION = "0.2.1";
+  var HOST_VERSION = "0.3.0";
 
   var backend = (MF.backends && MF.backends.uxp && MF.backends.uxp()) ||
                 (MF.backends && MF.backends.cep && MF.backends.cep()) ||
@@ -54,6 +54,8 @@
     call: backend.callProject,              /* raw RPC, used by the studios */
     handshake: handshake,
     theme: backend.theme,                   /* { read(), onChange(fn) -> unsubscribe } */
-    fs: backend.fs                          /* { userDataFile(name), saveDialog(opts), openDialog(opts) } */
+    fs: backend.fs,                         /* { userDataFile(name), saveDialog(opts), openDialog(opts) } */
+    net: backend.net || { postForm: function () { return Promise.resolve({ status: 0, body: null }); } },
+    openURL: backend.openURL || function () {}
   };
 })(window.MF);

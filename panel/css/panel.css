@@ -367,6 +367,11 @@ main.view-saas {
   border-right: 1px solid var(--line);
 }
 
+/* Only the template grid gives up height; the search, filters and tabs above it never squash. */
+.saas-pane-library > * { flex-shrink: 0; }
+.saas-pane-library > .saas-grid,
+.saas-pane-library > .saas-list-view { flex-shrink: 1; }
+
 .saas-pane-studio {
   display: flex;
   flex-direction: column;
@@ -557,10 +562,13 @@ main.view-saas {
 /* Preset Card Grid */
 .saas-grid {
   flex: 1;
-  min-height: 0;
+  min-height: 260px;
   overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+  /* Rows hold their cards' full height. With auto rows, cards (overflow:
+     hidden) collapsed to 2px when the grid was a shrunk flex item. */
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 12px;
   padding-bottom: 20px;
@@ -1287,6 +1295,8 @@ main.view-saas {
   .expr-workspace {
     grid-template-columns: 1fr;
     height: auto;
+    /* Stacked panes take their full height; main scrolls instead. */
+    flex-shrink: 0;
   }
   .saas-pane-library,
   .expr-pane-library {
@@ -3157,3 +3167,80 @@ main.view-expressions {
 .lt-rename .to { color: var(--text); }
 .lt-rename li.same .to, .lt-rename li.skip .to { color: var(--text-faint); }
 .lt-rename li.empty { display: block; color: var(--text-faint); }
+
+/* ---------- Self-test ---------- */
+.st-section { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.st-summary { font-size: 11.5px; color: var(--text-dim); margin: 8px 0 4px; }
+.st-summary.pass { color: var(--ok, #7fd19b); }
+.st-summary.fail { color: var(--warn, #e0b45a); }
+.st-list { list-style: none; margin: 0 0 8px; padding: 0; font-size: 11.5px; }
+.st-list li { padding: 1px 0; }
+.st-list li.pass b { color: var(--ok, #7fd19b); }
+.st-list li.fail b { color: var(--bad, #e2685f); }
+.st-list .why { color: var(--text-faint); }
+.st-report {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--text);
+  font: 10.5px var(--mono);
+  padding: 6px;
+  margin-bottom: 6px;
+  resize: vertical;
+}
+
+/* ---------- Editions ---------- */
+.edition {
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  padding: 1px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.edition.pro { border-color: var(--accent); color: var(--accent); }
+.edition.dev { border-color: #6aa7e0; color: #6aa7e0; }
+.tab .tab-pro { display: none; }
+.tab.locked .tab-pro {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--accent);
+  vertical-align: 1px;
+}
+.chip.locked { opacity: 0.6; }
+.chip .chip-pro { margin-left: 5px; font-size: 8.5px; font-weight: 700; color: var(--accent); }
+.pro-card {
+  margin: 10px 0 16px;
+  padding: 16px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.pro-card h2 { font-size: 14px; margin: 8px 0 10px; color: var(--text); }
+.pro-card ul { margin: 0 0 12px; padding-left: 18px; color: var(--text-dim); font-size: 12px; line-height: 1.6; }
+.pro-badge {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-radius: 3px;
+  padding: 2px 6px;
+}
+.pro-price { color: var(--text-faint); font-size: 11px; margin: 0 0 12px; }
+.lic-status { font-size: 12px; margin: 0 0 8px; color: var(--text-dim); }
+.lic-status.pro { color: var(--accent); }
+.lic-row { display: flex; gap: 6px; margin-bottom: 8px; }
+.lic-row .lic-input { flex: 1; font-family: var(--mono); font-size: 11px; }

@@ -157,7 +157,21 @@
       }
     };
 
-    return { kind: "ae-uxp", callProject: callProject, theme: theme, fs: fs };
+    /* ---------- Network (license checks) and links ---------- */
+
+    function postForm(url, fields) {
+      var data = Object.keys(fields).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(fields[k]); }).join("&");
+      return fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: data })
+        .then(function (r) { return r.text().then(function (t) { var b = null; try { b = JSON.parse(t); } catch (e) {} return { status: r.status, body: b }; }); },
+          function () { return { status: 0, body: null }; });
+    }
+
+    function openURL(url) {
+      var uxp = uxpModule();
+      try { if (uxp && uxp.shell) { uxp.shell.openExternal(url); } } catch (e) { /* no shell: nothing to open */ }
+    }
+
+    return { kind: "ae-uxp", callProject: callProject, theme: theme, fs: fs, net: { postForm: postForm }, openURL: openURL };
   }
 
   window.MF = window.MF || {};

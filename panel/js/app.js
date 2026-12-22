@@ -30,7 +30,12 @@
     Array.prototype.forEach.call(tabs.children, function (t) { t.setAttribute("aria-selected", String(t.dataset.id === id)); t.tabIndex = t.dataset.id === id ? 0 : -1; });
     view.setAttribute("aria-labelledby", "tab-" + id);
     view.className = "view-" + id;
-    current = mod.mount(view, ctx);
+    if (MF.license && MF.license.tabLocked(id)) {
+      view.appendChild(MF.license.unlockCard(mod, ctx));
+      current = { onSelection: function () {}, unmount: function () {} };
+    } else {
+      current = mod.mount(view, ctx);
+    }
     try { window.localStorage.setItem("motionforge.tab", id); } catch (e) { /* storage unavailable */ }
   }
 
@@ -39,8 +44,9 @@
       tabs.appendChild(el("button", {
         class: "tab", role: "tab", id: "tab-" + m.id, type: "button", "data-id": m.id,
         onclick: function () { show(m.id); }
-      }, [m.label]));
+      }, [m.label, el("span", { class: "tab-pro", text: "PRO", "aria-label": "(Pro)" })]));
     });
+    markLocked();
     tabs.addEventListener("keydown", function (e) {
       if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") { return; }
       var ids = MF.modules.map(function (m) { return m.id; });
@@ -48,6 +54,20 @@
       show(ids[(i + ids.length) % ids.length]);
       document.getElementById("tab-" + currentId).focus();
     });
+  }
+
+  /* Pro tabs show a small PRO mark in the free edition. */
+  function markLocked() {
+    Array.prototype.forEach.call(tabs.children, function (t) {
+      t.classList.toggle("locked", !!(MF.license && MF.license.tabLocked(t.dataset.id)));
+    });
+    var badge = document.getElementById("edition");
+    if (badge && MF.license) {
+      var st = MF.license.state();
+      badge.textContent = st.status === "dev" ? "Dev" : st.pro ? "Pro" : "Free";
+      badge.className = "edition " + (st.status === "dev" ? "dev" : st.pro ? "pro" : "free");
+      badge.title = st.message;
+    }
   }
 
   function describeSelection(s) {
@@ -92,12 +112,17 @@
   });
 
   buildTabs();
+  var edition = document.getElementById("edition");
+  if (edition) { edition.onclick = function () { show("library"); }; }
+  if (MF.license) { MF.license.onChange(function () { markLocked(); if (currentId) { show(currentId); } }); }
   MF.theme.onChange = function () { if (current && current.redraw) { current.redraw(); } };
   MF.theme.init();
   MF.host.handshake().then(function (problem) { if (problem) { MF.ui.toast(problem, "bad"); } });
-  var start = "saas";
+  /* Pro opens on SaaS Kit; the free edition on Layers, its most useful free tab. */
+  var first = MF.license && !MF.license.isPro() ? "layers" : "saas";
+  var start = first;
   try { start = window.localStorage.getItem("motionforge.tab") || start; } catch (e) { /* storage unavailable */ }
-  show(MF.modules.some(function (m) { return m.id === start; }) ? start : "saas");
+  show(MF.modules.some(function (m) { return m.id === start; }) ? start : first);
   poll(true);
   startPolling();
 })(window.MF);

@@ -19,7 +19,7 @@
  * filter/indexOf, JSON, or trailing commas.
  */
 
-var MF_HOST_VERSION = "0.2.1";
+var MF_HOST_VERSION = "0.3.0";
 var MF_RIG_PREFIX = "// MotionForge spring rig";
 var MF_SLIDERS_TAG = "// sliders: ";
 var MF_SLIDER_MATCH = "ADBE Slider Control";
@@ -1856,28 +1856,34 @@ function mfMoveAnchorPoint(encoded) {
   return mfWithUndo("Composer: Move Anchor Point", function (comp) {
     var layers = comp.selectedLayers;
     if (!layers || !layers.length) { throw new Error("Select at least one layer first."); }
-    var moved = 0, skipped = [], i, layer, rect, xf, apP, posP, scP, ap, pos, sc, newAx, newAy, dx, dy;
+    var moved = 0, skipped = [], i, layer, rect, xf, apP, ap, pos, sc, rot, a, newAx, newAy, dax, day, vx, vy;
     for (i = 0; i < layers.length; i++) {
       layer = layers[i];
       if (layer.locked) { skipped.push({ name: layer.name, reason: "layer is locked" }); continue; }
+      if (centerComp && layer.parent) { skipped.push({ name: layer.name, reason: "it has a parent, so the comp center is not where it looks" }); continue; }
       try {
         rect = layer.sourceRectAtTime(comp.time, false);
         xf = layer.property("ADBE Transform Group");
         apP = xf.property("ADBE Anchor Point");
-        posP = xf.property("ADBE Position");
-        scP = xf.property("ADBE Scale");
+        mfLtPosProps(xf);                                   /* throws if Position has an expression */
+        if (apP.expression !== "" && apP.expressionEnabled !== false) { throw new Error("its Anchor Point has an expression"); }
         ap = apP.valueAtTime(comp.time, false);
-        pos = posP.valueAtTime(comp.time, false);
-        sc = scP.valueAtTime(comp.time, false);
+        pos = mfLtPosAt(xf, comp.time);
+        sc = xf.property("ADBE Scale").valueAtTime(comp.time, false);
+        rot = xf.property("ADBE Rotate Z");
+        a = (rot ? rot.valueAtTime(comp.time, false) : 0) * Math.PI / 180;
         newAx = rect.left + rect.width * ax;
         newAy = rect.top + rect.height * ay;
-        dx = (newAx - ap[0]) * (sc[0] / 100);
-        dy = (newAy - ap[1]) * (sc[1] / 100);
-        apP.setValue(ap.length > 2 ? [newAx, newAy, ap[2]] : [newAx, newAy]);
+        dax = newAx - ap[0];
+        day = newAy - ap[1];
+        /* Moving the anchor moves the layer; move Position the same distance, scaled and turned, so nothing jumps. */
+        vx = dax * sc[0] / 100;
+        vy = day * sc[1] / 100;
+        mfLtShiftProp(apP, [dax, day]);
         if (centerComp) {
-          posP.setValue(pos.length > 2 ? [comp.width / 2, comp.height / 2, pos[2]] : [comp.width / 2, comp.height / 2]);
+          mfLtMove(layer, comp.width / 2 - pos[0], comp.height / 2 - pos[1]);
         } else {
-          posP.setValue(pos.length > 2 ? [pos[0] + dx, pos[1] + dy, pos[2]] : [pos[0] + dx, pos[1] + dy]);
+          mfLtMove(layer, vx * Math.cos(a) - vy * Math.sin(a), vx * Math.sin(a) + vy * Math.cos(a));
         }
         moved++;
       } catch (e2) {
@@ -2017,6 +2023,18 @@ function mfLtMove(layer, dx, dy) {
 function mfLtShifted(v, d, dx, dy) {
   if (d !== null) { return v + d; }
   return v.length > 2 ? [v[0] + dx, v[1] + dy, v[2]] : [v[0] + dx, v[1] + dy];
+}
+
+/* Adds d ([dx, dy]) to a 2D or 3D property: to every keyframe if it has any, otherwise to its value. */
+function mfLtShiftProp(p, d) {
+  var k, v;
+  if (Math.abs(d[0]) < 1e-9 && Math.abs(d[1]) < 1e-9) { return; }
+  if (p.numKeys > 0) {
+    for (k = 1; k <= p.numKeys; k++) { v = p.keyValue(k); p.setValueAtKey(k, v.length > 2 ? [v[0] + d[0], v[1] + d[1], v[2]] : [v[0] + d[0], v[1] + d[1]]); }
+  } else {
+    v = p.value;
+    p.setValue(v.length > 2 ? [v[0] + d[0], v[1] + d[1], v[2]] : [v[0] + d[0], v[1] + d[1]]);
+  }
 }
 
 var MF_LT_EDGES = { left: 1, hcenter: 1, right: 1, top: 1, vcenter: 1, bottom: 1 };
@@ -2299,4 +2317,155 @@ function mfLtRename(encoded) {
     }
     return { renamed: renamed, names: names, skipped: skipped };
   });
+}
+
+/* ---------- Self-test ----------
+ * Support for the panel's Self-test (Library tab): a scratch comp with three
+ * keyframed rectangles, a way to select its layers and properties between
+ * steps, and a cleanup that removes only what the test made.
+ */
+
+var MF_SELFTEST_TAG = "MF_SELFTEST:";
+var MF_SELFTEST_COMP = "MotionForge Self-Test";
+
+/* Highest item id in the project: every item made later has a larger one. */
+function mfSelfTestMaxId() {
+  var i, max = 0;
+  for (i = 1; i <= app.project.numItems; i++) { max = Math.max(max, app.project.item(i).id); }
+  return max;
+}
+
+/* A shape layer with a filled w x h rectangle, its anchor at the center, keyed from (x, 700) to (x, 400). */
+function mfSelfTestRect(comp, name, x, w, h, color) {
+  var layer = comp.layers.addShape(), grp, vec, rect, fill, xf;
+  layer.name = name;
+  grp = layer.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group");
+  vec = grp.property("ADBE Vectors Group");
+  rect = vec.addProperty("ADBE Vector Shape - Rect");
+  rect.property("ADBE Vector Rect Size").setValue([w, h]);
+  fill = vec.addProperty("ADBE Vector Graphic - Fill");
+  fill.property("ADBE Vector Fill Color").setValue(color);
+  xf = layer.property("ADBE Transform Group");
+  xf.property("ADBE Position").setValueAtTime(0, [x, 700]);
+  xf.property("ADBE Position").setValueAtTime(1, [x, 400]);
+  xf.property("ADBE Scale").setValueAtTime(0, [80, 80]);
+  xf.property("ADBE Scale").setValueAtTime(1, [100, 100]);
+  return layer;
+}
+
+/*
+ * Makes the scratch comp "MotionForge Self-Test" (1920 x 1080, 30 fps, 6 s)
+ * with Test A, Test B and Test C, opens it and selects the three layers.
+ * Its comment records the project's highest item id so cleanup knows what
+ * the test made.
+ */
+function mfSelfTestSetup(encoded) {
+  var args;
+  try { args = mfArgs(encoded); } catch (e) { return mfFail(mfErr(e)); }
+  if (!app.project) { app.newProject(); }
+  var startId = mfSelfTestMaxId(), comp, layers = [], i;
+  app.beginUndoGroup("MotionForge: Self-Test Setup");
+  try {
+    comp = app.project.items.addComp(MF_SELFTEST_COMP, 1920, 1080, 1, 6, 30);
+    comp.comment = MF_SELFTEST_TAG + startId;
+    layers.push(mfSelfTestRect(comp, "Test C", 1400, 220, 60, [0.36, 0.42, 0.82]));
+    layers.push(mfSelfTestRect(comp, "Test B", 900, 160, 60, [0.95, 0.66, 0.27]));
+    layers.push(mfSelfTestRect(comp, "Test A", 400, 100, 60, [0.3, 0.75, 0.55]));
+    try { comp.openInViewer(); } catch (eov) {}
+    comp.time = 0;
+    for (i = 0; i < layers.length; i++) { layers[i].selected = true; }
+  } catch (e2) {
+    app.endUndoGroup();
+    return mfFail("Self-test setup stopped: " + mfErr(e2));
+  }
+  app.endUndoGroup();
+  return mfOk({ comp: comp.name, layers: comp.numLayers, startId: startId });
+}
+
+/*
+ * args: { layers: "test" | "all", props: [matchName], keys: bool, time }.
+ * Selects the layers whose names start with "Test " (or all layers), then
+ * the given Transform properties on them, and with keys every keyframe of
+ * those properties. Selection is not an undo step in After Effects.
+ */
+function mfSelfTestSelect(encoded) {
+  var args;
+  try { args = mfArgs(encoded); } catch (e) { return mfFail(mfErr(e)); }
+  var comp = mfActiveComp();
+  if (!comp) { return mfFail("Open a composition first."); }
+  try {
+    var i, j, k, L, p, picked = 0, props = 0, keys = 0, names = args.props || [];
+    if (args.time !== undefined && args.time !== null) { comp.time = Number(args.time) || 0; }
+    for (i = 1; i <= comp.numLayers; i++) {
+      L = comp.layer(i);
+      L.selected = false;
+    }
+    for (i = 1; i <= comp.numLayers; i++) {
+      L = comp.layer(i);
+      if (args.layers !== "all" && L.name.substr(0, 5) !== "Test ") { continue; }
+      L.selected = true;
+      picked++;
+      for (j = 0; j < names.length; j++) {
+        p = L.property("ADBE Transform Group").property(String(names[j]));
+        if (!p) { continue; }
+        p.selected = true;
+        props++;
+        if (args.keys) {
+          for (k = 1; k <= p.numKeys; k++) { p.setSelectedAtKey(k, true); keys++; }
+        }
+      }
+    }
+    return mfOk({ layers: picked, props: props, keys: keys });
+  } catch (e2) {
+    return mfFail("Self-test selection stopped: " + mfErr(e2));
+  }
+}
+
+/*
+ * Removes the self-test comp and what the test made after it: comps whose
+ * names start with "MF" or "MotionForge", unused footage (solids) and empty
+ * folders. Nothing that existed before the test is touched.
+ */
+function mfSelfTestCleanup(encoded) {
+  var args;
+  try { args = mfArgs(encoded); } catch (e) { return mfFail(mfErr(e)); }
+  if (!app.project) { return mfOk({ removed: 0 }); }
+  var i, item, startId = -1, doomed = [], removed = 0, tag;
+  for (i = 1; i <= app.project.numItems; i++) {
+    item = app.project.item(i);
+    tag = (item instanceof CompItem) ? String(item.comment || "") : "";
+    if (item.name === MF_SELFTEST_COMP && tag.substr(0, MF_SELFTEST_TAG.length) === MF_SELFTEST_TAG) {
+      startId = Math.max(startId, Number(tag.substr(MF_SELFTEST_TAG.length)) || 0);
+    }
+  }
+  if (startId < 0) { return mfOk({ removed: 0 }); }
+  app.beginUndoGroup("MotionForge: Self-Test Cleanup");
+  try {
+    for (i = app.project.numItems; i >= 1; i--) {
+      item = app.project.item(i);
+      if (item.id <= startId) { continue; }
+      if (item instanceof CompItem) {
+        if (item.name.substr(0, 2) === "MF" || item.name.substr(0, 11) === "MotionForge") { doomed.push(item); }
+      } else if (!(item instanceof FolderItem)) {
+        if (!item.usedIn || item.usedIn.length === 0) { doomed.push(item); }
+      }
+    }
+    for (i = 0; i < doomed.length; i++) { try { doomed[i].remove(); removed++; } catch (er) {} }
+    for (i = app.project.numItems; i >= 1; i--) {
+      item = app.project.item(i);
+      if (item.id > startId && item instanceof FolderItem && item.numItems === 0) { try { item.remove(); removed++; } catch (ef) {} }
+    }
+    /* Solids the test comps used are unused only once those comps are gone. */
+    for (i = app.project.numItems; i >= 1; i--) {
+      item = app.project.item(i);
+      if (item.id > startId && !(item instanceof CompItem) && !(item instanceof FolderItem) && item.usedIn && item.usedIn.length === 0) {
+        try { item.remove(); removed++; } catch (es) {}
+      }
+    }
+  } catch (e2) {
+    app.endUndoGroup();
+    return mfFail("Self-test cleanup stopped: " + mfErr(e2));
+  }
+  app.endUndoGroup();
+  return mfOk({ removed: removed });
 }
