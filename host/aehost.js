@@ -229,7 +229,7 @@ function mfGetSelection() {
     var layers = [], out = [];
     for (i = 0; i < comp.selectedLayers.length; i++) {
       layer = comp.selectedLayers[i];
-      layers.push({ index: layer.index, name: layer.name, type: mfLayerType(layer), locked: layer.locked });
+      layers.push({ index: layer.index, name: layer.name, type: mfLayerType(layer), locked: layer.locked, inPoint: layer.inPoint, outPoint: layer.outPoint });
       props = layer.selectedProperties;
       for (j = 0; j < props.length; j++) {
         expanded = mfExpand(props[j], layer);
@@ -1940,6 +1940,402 @@ function mfShiftLayers(args) {
   });
 }
 
+/* ---------- Layer Toolkit ----------
+ * Align, distribute, sequence, trim, null at center and batch rename for the
+ * selected layers. Each call is one undo step. A layer that cannot take part
+ * (locked, 3D, parented, a camera, empty) is skipped with the reason shown.
+ * Bounds are the layer's visible box in comp pixels at the current time:
+ * sourceRectAtTime through anchor point, scale and 2D rotation.
+ */
+
+/* The selected layers, in the order you selected them. */
+function mfLtSelected(comp) {
+  var out = [], i, sel = comp.selectedLayers;
+  for (i = 0; i < sel.length; i++) { out.push(sel[i]); }
+  if (!out.length) { throw new Error("Select at least one layer first."); }
+  return out;
+}
+
+/* Position as [x, y], whether its dimensions are separated or not. */
+function mfLtPosAt(xf, t) {
+  var pos = xf.property("ADBE Position");
+  if (pos.dimensionsSeparated) {
+    return [xf.property("ADBE Position_0").valueAtTime(t, false), xf.property("ADBE Position_1").valueAtTime(t, false)];
+  }
+  return pos.valueAtTime(t, false);
+}
+
+/* The properties a move writes to; throws when one is driven by an expression. */
+function mfLtPosProps(xf) {
+  var pos = xf.property("ADBE Position"), list, i;
+  list = pos.dimensionsSeparated ? [xf.property("ADBE Position_0"), xf.property("ADBE Position_1")] : [pos];
+  for (i = 0; i < list.length; i++) {
+    if (list[i].expression !== "" && list[i].expressionEnabled !== false) { throw new Error("its Position has an expression"); }
+  }
+  return list;
+}
+
+/* Why a layer cannot be measured or moved, or "" if it can. */
+function mfLtWhyNot(layer) {
+  if (layer.locked) { return "layer is locked"; }
+  if (mfIs(layer, "CameraLayer") || mfIs(layer, "LightLayer")) { return "cameras and lights have no size"; }
+  if (layer.threeDLayer) { return "3D layers are not supported yet"; }
+  if (layer.parent) { return "it has a parent; align the parent instead"; }
+  return "";
+}
+
+/* Visible box of a 2D layer in comp pixels at time t: { l, t, r, b }. */
+function mfLtBounds(layer, t) {
+  var rect = layer.sourceRectAtTime(t, false), xf = layer.property("ADBE Transform Group");
+  if (!rect || (rect.width <= 0 && rect.height <= 0)) { throw new Error("it is empty at the current time"); }
+  var ap = xf.property("ADBE Anchor Point").valueAtTime(t, false);
+  var pos = mfLtPosAt(xf, t);
+  var sc = xf.property("ADBE Scale").valueAtTime(t, false);
+  var rot = xf.property("ADBE Rotate Z");
+  var deg = rot ? rot.valueAtTime(t, false) : 0;
+  var a = deg * Math.PI / 180, cs = Math.cos(a), sn = Math.sin(a);
+  var xs = [rect.left, rect.left + rect.width], ys = [rect.top, rect.top + rect.height];
+  var box = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity }, i, j, vx, vy, cx, cy;
+  for (i = 0; i < 2; i++) {
+    for (j = 0; j < 2; j++) {
+      vx = (xs[i] - ap[0]) * sc[0] / 100;
+      vy = (ys[j] - ap[1]) * sc[1] / 100;
+      cx = pos[0] + vx * cs - vy * sn;
+      cy = pos[1] + vx * sn + vy * cs;
+      if (cx < box.l) { box.l = cx; } if (cx > box.r) { box.r = cx; }
+      if (cy < box.t) { box.t = cy; } if (cy > box.b) { box.b = cy; }
+    }
+  }
+  return box;
+}
+
+/* Layers that can be measured and moved, with their bounds; the rest go to skipped. */
+function mfLtMeasure(comp, layers, skipped) {
+  var ok = [], i, why;
+  for (i = 0; i < layers.length; i++) {
+    why = mfLtWhyNot(layers[i]);
+    if (!why) {
+      try {
+        mfLtPosProps(layers[i].property("ADBE Transform Group"));
+        ok.push({ layer: layers[i], box: mfLtBounds(layers[i], comp.time) });
+        continue;
+      } catch (e) { why = mfErr(e); }
+    }
+    skipped.push({ name: layers[i].name, reason: why });
+  }
+  return ok;
+}
+
+/* Adds (dx, dy) to Position: every keyframe if it has any, otherwise its value. */
+function mfLtMove(layer, dx, dy) {
+  if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) { return false; }
+  var props = mfLtPosProps(layer.property("ADBE Transform Group")), i, k, p, v, d;
+  for (i = 0; i < props.length; i++) {
+    p = props[i];
+    d = props.length === 2 ? (i === 0 ? dx : dy) : null;
+    if (p.numKeys > 0) {
+      for (k = 1; k <= p.numKeys; k++) { p.setValueAtKey(k, mfLtShifted(p.keyValue(k), d, dx, dy)); }
+    } else {
+      v = p.value;
+      p.setValue(mfLtShifted(v, d, dx, dy));
+    }
+  }
+  return true;
+}
+
+function mfLtShifted(v, d, dx, dy) {
+  if (d !== null) { return v + d; }
+  return v.length > 2 ? [v[0] + dx, v[1] + dy, v[2]] : [v[0] + dx, v[1] + dy];
+}
+
+var MF_LT_EDGES = { left: 1, hcenter: 1, right: 1, top: 1, vcenter: 1, bottom: 1 };
+
+/*
+ * args: { edge: left|hcenter|right|top|vcenter|bottom, to: selection|comp }.
+ * With one usable layer, "selection" aligns to the comp.
+ */
+function mfLtAlign(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  var edge = String(args.edge || "");
+  if (!MF_LT_EDGES[edge]) { return mfFail("Unknown alignment \"" + edge + "\"."); }
+  return mfWithUndo("Align Layers", function (comp) {
+    var skipped = [], ok = mfLtMeasure(comp, mfLtSelected(comp), skipped), i, b, area, moved = 0, dx, dy;
+    if (!ok.length) { throw new Error("None of the selected layers can move: " + skipped[0].reason); }
+    var to = args.to === "comp" || ok.length < 2 ? "comp" : "selection";
+    if (to === "comp") { area = { l: 0, t: 0, r: comp.width, b: comp.height }; }
+    else {
+      area = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+      for (i = 0; i < ok.length; i++) {
+        b = ok[i].box;
+        area.l = Math.min(area.l, b.l); area.t = Math.min(area.t, b.t);
+        area.r = Math.max(area.r, b.r); area.b = Math.max(area.b, b.b);
+      }
+    }
+    for (i = 0; i < ok.length; i++) {
+      b = ok[i].box; dx = 0; dy = 0;
+      if (edge === "left") { dx = area.l - b.l; }
+      else if (edge === "right") { dx = area.r - b.r; }
+      else if (edge === "hcenter") { dx = (area.l + area.r) / 2 - (b.l + b.r) / 2; }
+      else if (edge === "top") { dy = area.t - b.t; }
+      else if (edge === "bottom") { dy = area.b - b.b; }
+      else { dy = (area.t + area.b) / 2 - (b.t + b.b) / 2; }
+      if (mfLtMove(ok[i].layer, dx, dy)) { moved++; }
+    }
+    return { moved: moved, aligned: ok.length, to: to, skipped: skipped };
+  });
+}
+
+/*
+ * args: { axis: x|y, mode: centers|gaps }. The two outermost layers stay;
+ * the ones between get even center spacing, or even gaps between their edges.
+ */
+function mfLtDistribute(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  var y = args.axis === "y", gaps = args.mode === "gaps";
+  return mfWithUndo("Distribute Layers", function (comp) {
+    var skipped = [], ok = mfLtMeasure(comp, mfLtSelected(comp), skipped), i, j, tmp, n = ok.length, moved = 0;
+    if (n < 3) { throw new Error("Select at least three layers that can move (" + n + " can)."); }
+    var lo = function (o) { return y ? o.box.t : o.box.l; };
+    var hi = function (o) { return y ? o.box.b : o.box.r; };
+    var key = function (o) { return gaps ? lo(o) : (lo(o) + hi(o)) / 2; };
+    for (i = 1; i < n; i++) {             /* insertion sort: stable, ES3 */
+      tmp = ok[i];
+      for (j = i - 1; j >= 0 && key(ok[j]) > key(tmp); j--) { ok[j + 1] = ok[j]; }
+      ok[j + 1] = tmp;
+    }
+    var first = key(ok[0]), step, gap = 0, cursor, d, total = 0;
+    if (gaps) {
+      for (i = 0; i < n; i++) { total += hi(ok[i]) - lo(ok[i]); }
+      var span = 0;
+      for (i = 0; i < n; i++) { span = Math.max(span, hi(ok[i])); }
+      gap = (span - first - total) / (n - 1);
+      cursor = first;
+      for (i = 0; i < n; i++) {
+        d = cursor - lo(ok[i]);
+        if (mfLtMove(ok[i].layer, y ? 0 : d, y ? d : 0)) { moved++; }
+        cursor += hi(ok[i]) - lo(ok[i]) + gap;
+      }
+    } else {
+      step = (key(ok[n - 1]) - first) / (n - 1);
+      for (i = 1; i < n - 1; i++) {
+        d = first + step * i - key(ok[i]);
+        if (mfLtMove(ok[i].layer, y ? 0 : d, y ? d : 0)) { moved++; }
+      }
+    }
+    return { moved: moved, distributed: n, gap: gap, skipped: skipped };
+  });
+}
+
+/*
+ * args: { mode: stagger|chain, step (s), overlap (s), order: selection|top|bottom,
+ *         from: first|playhead }. Stagger starts each layer step seconds after
+ * the one before; chain starts each where the one before ends, minus overlap.
+ * Layers move whole: keyframes and trims go with them.
+ */
+function mfLtSequence(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  var step = Number(args.step), overlap = Number(args.overlap) || 0, chain = args.mode === "chain";
+  if (!chain && !isFinite(step)) { return mfFail("Give the stagger step in seconds."); }
+  if (!isFinite(overlap)) { overlap = 0; }
+  return mfWithUndo("Sequence Layers", function (comp) {
+    var all = mfLtSelected(comp), layers = [], skipped = [], i, j, tmp, t, delta, prevOut = 0;
+    for (i = 0; i < all.length; i++) {
+      if (all[i].locked) { skipped.push({ name: all[i].name, reason: "layer is locked" }); } else { layers.push(all[i]); }
+    }
+    if (!layers.length) { throw new Error("All the selected layers are locked."); }
+    if (args.order === "top" || args.order === "bottom") {
+      for (i = 1; i < layers.length; i++) {
+        tmp = layers[i];
+        for (j = i - 1; j >= 0 && (args.order === "top" ? layers[j].index > tmp.index : layers[j].index < tmp.index); j--) { layers[j + 1] = layers[j]; }
+        layers[j + 1] = tmp;
+      }
+    }
+    var start = args.from === "playhead" ? comp.time : layers[0].inPoint;
+    for (i = 0; i < layers.length; i++) {
+      t = chain ? (i === 0 ? start : prevOut - overlap) : start + step * i;
+      delta = t - layers[i].inPoint;
+      if (Math.abs(delta) > 1e-9) { layers[i].startTime = layers[i].startTime + delta; }
+      prevOut = layers[i].outPoint;
+    }
+    return { sequenced: layers.length, end: prevOut, skipped: skipped };
+  });
+}
+
+/* Earliest and latest keyframe time on any property of a layer (markers aside). */
+function mfLtKeySpan(group, span) {
+  var i, p;
+  for (i = 1; i <= group.numProperties; i++) {
+    p = group.property(i);
+    if (!p || p.matchName === "ADBE Marker") { continue; }
+    if (p.propertyType === AE.PropertyType.PROPERTY) {
+      if (p.numKeys > 0) {
+        span.lo = Math.min(span.lo, p.keyTime(1));
+        span.hi = Math.max(span.hi, p.keyTime(p.numKeys));
+      }
+    } else if (p.numProperties > 0) {
+      mfLtKeySpan(p, span);
+    }
+  }
+  return span;
+}
+
+/* Sets in and out points in an order After Effects accepts. */
+function mfLtSetTrim(layer, tin, tout) {
+  if (tin >= layer.outPoint) { layer.outPoint = tout; layer.inPoint = tin; }
+  else { layer.inPoint = tin; layer.outPoint = tout; }
+}
+
+/*
+ * args: { to: keys|workArea|comp, pad (s) }. keys: from the first to the last
+ * keyframe on the layer, widened by pad on each side.
+ */
+function mfLtTrim(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  var to = args.to === "workArea" || args.to === "comp" ? args.to : "keys";
+  var pad = Math.max(0, Number(args.pad) || 0);
+  return mfWithUndo("Trim Layers", function (comp) {
+    var layers = mfLtSelected(comp), skipped = [], trimmed = 0, i, L, span, tin, tout;
+    for (i = 0; i < layers.length; i++) {
+      L = layers[i];
+      if (L.locked) { skipped.push({ name: L.name, reason: "layer is locked" }); continue; }
+      if (to === "workArea") { tin = comp.workAreaStart; tout = comp.workAreaStart + comp.workAreaDuration; }
+      else if (to === "comp") { tin = 0; tout = comp.duration; }
+      else {
+        span = mfLtKeySpan(L, { lo: Infinity, hi: -Infinity });
+        if (span.lo === Infinity) { skipped.push({ name: L.name, reason: "it has no keyframes" }); continue; }
+        if (span.hi - span.lo < comp.frameDuration && pad === 0) { skipped.push({ name: L.name, reason: "all its keyframes are on one frame" }); continue; }
+        tin = span.lo - pad; tout = span.hi + pad;
+      }
+      try { mfLtSetTrim(L, tin, tout); trimmed++; }
+      catch (e) { skipped.push({ name: L.name, reason: mfErr(e) }); }
+    }
+    return { trimmed: trimmed, skipped: skipped };
+  });
+}
+
+/* "MF Null", or "MF Null 2", ... when that name is taken. */
+function mfLtFreeName(comp, base) {
+  var taken = {}, i, n = 2, name = base;
+  for (i = 1; i <= comp.numLayers; i++) { taken[comp.layer(i).name] = true; }
+  while (taken[name]) { name = base + " " + n; n++; }
+  return name;
+}
+
+/*
+ * args: { parent: bool, name? }. Adds a null at the center of the selected
+ * layers' bounds, above the top one, spanning their time. With parent, each
+ * selected layer without a parent of its own is parented to it (no jump).
+ */
+function mfLtNullAtCenter(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  return mfWithUndo("Null at Center", function (comp) {
+    var layers = mfLtSelected(comp), skipped = [], measured = [], ok, i, L, top = null, tin = Infinity, tout = -Infinity;
+    ok = mfLtMeasure(comp, layers, measured);
+    var box = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+    for (i = 0; i < ok.length; i++) {
+      box.l = Math.min(box.l, ok[i].box.l); box.t = Math.min(box.t, ok[i].box.t);
+      box.r = Math.max(box.r, ok[i].box.r); box.b = Math.max(box.b, ok[i].box.b);
+    }
+    var center = ok.length ? [(box.l + box.r) / 2, (box.t + box.b) / 2] : [comp.width / 2, comp.height / 2];
+    for (i = 0; i < layers.length; i++) {
+      L = layers[i];
+      if (!top || L.index < top.index) { top = L; }
+      tin = Math.min(tin, L.inPoint); tout = Math.max(tout, L.outPoint);
+    }
+    var nul = comp.layers.addNull();
+    nul.name = mfLtFreeName(comp, args.name ? String(args.name).substr(0, 60) : "MF Null");
+    nul.property("ADBE Transform Group").property("ADBE Position").setValue(center);
+    nul.moveBefore(top);
+    try { mfLtSetTrim(nul, tin, tout); } catch (et) { /* keep the default length */ }
+    var parented = 0;
+    if (args.parent) {
+      for (i = 0; i < layers.length; i++) {
+        L = layers[i];
+        if (L.locked) { skipped.push({ name: L.name, reason: "layer is locked" }); continue; }
+        if (L.parent) {
+          if (mfIndexOf(layers, L.parent) < 0) { skipped.push({ name: L.name, reason: "it already has a parent (" + L.parent.name + ")" }); }
+          continue;                      /* parented inside the selection: its parent carries it */
+        }
+        L.parent = nul;
+        parented++;
+      }
+    }
+    return { name: nul.name, index: nul.index, center: center, measured: ok.length, parented: parented, skipped: skipped };
+  });
+}
+
+/* Replaces every literal occurrence of find (ES3, no regex escaping needed). */
+function mfLtReplaceAll(s, find, repl, matchCase) {
+  if (!find) { return s; }
+  var hay = matchCase ? s : s.toLowerCase(), needle = matchCase ? find : find.toLowerCase(), out = "", from = 0, k;
+  for (k = 0; k <= hay.length - needle.length; k++) {
+    if (hay.substr(k, needle.length) === needle) {
+      out += s.substring(from, k) + repl;
+      from = k + needle.length;
+      k = from - 1;
+    }
+  }
+  return out + s.substring(from);
+}
+
+/* "#" runs become the number, zero-padded to the run's length. */
+function mfLtNumber(s, n) {
+  return s.replace(/#+/g, function (run) {
+    var t = String(n);
+    while (t.length < run.length) { t = "0" + t; }
+    return t;
+  });
+}
+
+/* Same rules as MF.layerTools.newName in core/layertools.js (tests keep them equal). */
+function mfLtNewName(name, i, a) {
+  var s = a.base ? String(a.base) : name;
+  s = mfLtReplaceAll(s, a.find ? String(a.find) : "", a.replace ? String(a.replace) : "", !!a.matchCase);
+  s = (a.prefix ? String(a.prefix) : "") + s + (a.suffix ? String(a.suffix) : "");
+  var start = Number(a.start), stepN = Number(a.step);
+  s = mfLtNumber(s, (isFinite(start) ? start : 1) + i * (isFinite(stepN) && a.step !== "" && a.step != null ? stepN : 1));
+  s = s.replace(/^\s+|\s+$/g, "");
+  return s.length > 255 ? s.substr(0, 255) : s;
+}
+
+/*
+ * args: { base?, find?, replace?, matchCase?, prefix?, suffix?, start?, step? }.
+ * Renames the selected layers top to bottom; "#" in base, prefix or suffix
+ * becomes a number (## gives 01, 02, ...).
+ */
+function mfLtRename(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  return mfWithUndo("Rename Layers", function (comp) {
+    var layers = mfLtSelected(comp), i, j, tmp, renamed = 0, skipped = [], names = [], n = 0, name;
+    for (i = 1; i < layers.length; i++) {
+      tmp = layers[i];
+      for (j = i - 1; j >= 0 && layers[j].index > tmp.index; j--) { layers[j + 1] = layers[j]; }
+      layers[j + 1] = tmp;
+    }
+    for (i = 0; i < layers.length; i++) {
+      if (layers[i].locked) { skipped.push({ name: layers[i].name, reason: "layer is locked" }); continue; }
+      name = mfLtNewName(layers[i].name, n, args);
+      n++;
+      if (!name) { skipped.push({ name: layers[i].name, reason: "the new name would be empty" }); continue; }
+      if (name !== layers[i].name) { layers[i].name = name; renamed++; }
+      names.push(name);
+    }
+    return { renamed: renamed, names: names, skipped: skipped };
+  });
+}
+
 module.exports = {
   mfPing: mfPing,
   mfGetSelection: mfGetSelection,
@@ -1970,5 +2366,11 @@ module.exports = {
   mfComposerRemove: mfComposerRemove,
   mfMoveAnchorPoint: mfMoveAnchorPoint,
   mfShiftLayers: mfShiftLayers,
+  mfLtAlign: mfLtAlign,
+  mfLtDistribute: mfLtDistribute,
+  mfLtSequence: mfLtSequence,
+  mfLtTrim: mfLtTrim,
+  mfLtNullAtCenter: mfLtNullAtCenter,
+  mfLtRename: mfLtRename,
   _VERSION: MF_HOST_VERSION
 };
