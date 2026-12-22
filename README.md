@@ -1,4 +1,4 @@
-# MotionForge 0.2.1 — Motion core
+# MotionForge 0.3.0
 
 ## Start here
 
@@ -11,7 +11,8 @@ curves** to your keyframes, and keeps your favourite settings as presets.
 | Install it in After Effects 2022–2025 on Windows | Extract the release zip, double-click **Install MotionForge.cmd** ([details](#cep-panel-after-effects-2022-and-later)) |
 | Install it in After Effects 2022–2025 on macOS | Double-click the release zip, then **Install MotionForge.command** ([details](#cep-panel-after-effects-2022-and-later)) |
 | Install it in After Effects 2026 | [UXP plugin](#uxp-plugin-after-effects-2026-draft): load `manifest.json` in UXP Developer Tool |
-| Check that it works | Run the [test checklist](#test-checklist-in-after-effects) and report each line |
+| Check that it works | In the panel: **Library › Run self-test** (30 seconds), then the [test checklist](#test-checklist-in-after-effects) |
+| Sell it | [`docs/SELLING.md`](docs/SELLING.md): Gumroad setup, listing, launch posts; product page in `site/` |
 | Change the code | `npm install && npm test`, then read [How it is built](#how-it-is-built) |
 
 Everyday use, once the panel is open:
@@ -233,6 +234,31 @@ files) and is checked for missing files and matching versions. The build prints
 the `ZXPSignCmd` commands to turn it into a signed `.zxp` (CEP). For UXP, load
 the same folder in UXP Developer Tool and use **Package** to make a `.ccx`.
 
+## Changes in 0.3.0
+
+- **Free and Pro editions.** Free: Layers, Springs (2 presets and your own
+  settings), Curves (4 presets and your own), Library. Pro adds SaaS Kit,
+  Composer, Promo Reel, Color Harmony, Expressions, every preset and Bake. A
+  Gumroad license key unlocks Pro in the same download (**Library › License**);
+  it is checked weekly and works offline for 30 days. Settings in
+  `core/product.js`. Until a Gumroad product ID is set there, the build is a
+  developer build with every tab open (badge **Dev**; the build warns), so it
+  can be tested in After Effects first. Browser preview shows Pro; open it
+  with `?edition=free` to try the free edition against a pretend store.
+- **Self-test.** **Library › Run self-test** runs every MotionForge action in a
+  scratch comp, shows PASS/FAIL per step, and gives a report to copy or save.
+  It removes only what it made.
+- **macOS installer.** **Install MotionForge.command**, the same as the
+  Windows one.
+- **Fix: SaaS Kit showed thin lines instead of templates** in a docked panel;
+  the cards collapsed to 2 px. The grid now keeps its cards and, in a narrow
+  panel, the panel scrolls instead of the library covering the stage.
+- **Fix: Composer's anchor point to center** failed on layers with keyframed
+  Position and moved rotated layers. It now shifts every keyframe and turns the
+  offset with the layer's rotation; parented layers are skipped for
+  center-in-comp.
+- Sales kit: `site/` product page with real screenshots, `docs/SELLING.md`.
+
 ## Changes in 0.2.1
 
 - **New Layers tab:** align, distribute, sequence, trim, null at center and
@@ -283,13 +309,15 @@ the same folder in UXP Developer Tool and use **Package** to make a `.ccx`.
   signed. The build checks that the installer files are plain ASCII with CRLF
   line endings, as Windows PowerShell 5.1 and `cmd.exe` need.
 
-## Known limits in 0.2.1
+## Known limits in 0.3.0
 
 - A spring moves Position in a straight line between keyframes; curved motion
   paths are ignored while the rig is on.
 - Bake cannot be undone except with Edit > Undo; there is no Unbake yet.
-- No licensing or Lite edition yet; both land before the paid release.
-- Not yet run inside After Effects. The checklist above is the first real test.
+- Not yet run inside After Effects. The self-test and the checklist above
+  are the first real test.
+- Licensing is a deterrent, not copy protection: the panel is plain
+  JavaScript. It keeps honest buyers honest and makes buying the easy path.
 - The Windows installer was tested with PowerShell 7 on Linux, with the
   registry faked, and checked by hand for Windows PowerShell 5.1. Its first
   run on a real Windows machine is part of that test.

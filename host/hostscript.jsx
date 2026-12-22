@@ -19,7 +19,7 @@
  * filter/indexOf, JSON, or trailing commas.
  */
 
-var MF_HOST_VERSION = "0.2.1";
+var MF_HOST_VERSION = "0.3.0";
 var MF_RIG_PREFIX = "// MotionForge spring rig";
 var MF_SLIDERS_TAG = "// sliders: ";
 var MF_SLIDER_MATCH = "ADBE Slider Control";

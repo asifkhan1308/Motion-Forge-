@@ -87,3 +87,13 @@ test("every Pro tab has a pitch and exists in the panel", () => {
     assert.ok(product.pitch[id] && product.pitch[id].length, id + " has a pitch");
   }
 });
+
+test("a build without a store product ID is a developer build with everything open", () => {
+  const dev = Object.assign({}, product, { store: { productId: "" } });
+  const st = L.state(null, dev, T0);
+  assert.deepEqual([st.pro, st.status], [true, "dev"]);
+  assert.match(st.message, /product ID/);
+  assert.equal(L.tabLocked("saas", st, dev), false);
+  const shipped = require("../core/product.js");
+  assert.equal(L.state(null, shipped, T0).status === "dev", !shipped.store.productId, "dev exactly when product.js has no product ID");
+});

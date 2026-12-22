@@ -115,9 +115,19 @@ try {
   zipped = true;
 } catch (e) { /* zip not installed: the folder is still ready to sign */ }
 
+/* ---------- Edition ---------- */
+const PRODUCT = require(path.join(ROOT, "core/product.js"));
+const DEV_BUILD = !PRODUCT.store.productId;
+
 const bytes = files.reduce((n, f) => n + fs.statSync(path.join(OUT, f)).size, 0);
 console.log(`MotionForge ${VERSION}: ${files.length} files, ${(bytes / 1024).toFixed(1)} KB -> dist/MotionForge-${VERSION}/`);
 if (zipped) console.log(`Unsigned zip: dist/MotionForge-${VERSION}.zip (extract, then double-click "Install MotionForge.cmd" on Windows or "Install MotionForge.command" on a Mac)`);
+if (DEV_BUILD) {
+  console.log("\n!! DEVELOPER BUILD: core/product.js has no store.productId, so every Pro tab is open.");
+  console.log("!! Fine for testing in After Effects. Do not sell this zip: see docs/SELLING.md, step 1.");
+} else {
+  console.log("Store connected (product " + PRODUCT.store.productId + "): free edition until a Pro key is activated.");
+}
 console.log("\nSign for distribution (Adobe's ZXPSignCmd):");
 console.log("  ZXPSignCmd -selfSignedCert IN Maharashtra \"Asif Khan\" MotionForge <password> cert.p12   # once");
 console.log(`  ZXPSignCmd -sign dist/MotionForge-${VERSION} dist/MotionForge-${VERSION}.zxp cert.p12 <password> -tsa http://timestamp.digicert.com`);

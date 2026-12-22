@@ -62,9 +62,14 @@
 
   /*
    * Where a record stands at time now:
-   * { pro, status: "free" | "pro" | "check-due" | "lapsed" | "revoked", message, daysLeft }
+   * { pro, status: "dev" | "free" | "pro" | "check-due" | "lapsed" | "revoked", message, daysLeft }
+   * With no store product ID the build is a developer build: everything is
+   * open, so it can be tested in After Effects before the store exists.
    */
   function state(record, product, now) {
+    if (!product.store || !product.store.productId) {
+      return { pro: true, status: "dev", message: "Developer build: the store is not connected (no product ID in core/product.js), so every Pro tab is open. Connect it before you sell." };
+    }
     if (!record || !record.key) { return { pro: false, status: "free", message: "Free edition." }; }
     if (record.revoked) { return { pro: false, status: "revoked", message: record.reason || "This key no longer works." }; }
     var age = (now - (record.checkedAt || 0)) / DAY;

@@ -329,7 +329,7 @@ const fxNames = (L) => L.property("ADBE Effect Parade").children.map((c) => c.na
 test("every call returns { ok, data } or { ok:false, error }", () => {
   const { ae } = scene();
   const ping = call(ae, "mfPing");
-  assert.deepEqual(plain(ping), { ok: true, data: { version: "0.2.1", appVersion: "24.0.0" } });
+  assert.deepEqual(plain(ping), { ok: true, data: { version: "0.3.0", appVersion: "24.0.0" } });
   if (KIND === "cep") {
     const bad = JSON.parse(ae.ctx.mfApplySpring(encodeURIComponent("{not json")));
     assert.equal(bad.ok, false);

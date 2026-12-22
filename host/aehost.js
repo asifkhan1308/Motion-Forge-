@@ -66,7 +66,7 @@ function mfIs(x, name) { var C = AE[name]; return typeof C === "function" && x i
 function mfOk(data) { return { ok: true, data: data === undefined ? {} : data }; }
 function mfFail(msg) { return { ok: false, error: String(msg) }; }
 
-var MF_HOST_VERSION = "0.2.1";
+var MF_HOST_VERSION = "0.3.0";
 var MF_RIG_PREFIX = "// MotionForge spring rig";
 var MF_SLIDERS_TAG = "// sliders: ";
 var MF_SLIDER_MATCH = "ADBE Slider Control";

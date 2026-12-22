@@ -14,6 +14,10 @@
   var listeners = [];
   var preview = MF.host.kind === "preview" || MF.host.kind === "none";
   var previewFree = preview && /[?&]edition=free\b/.test(String(window.location && window.location.search));
+  /* ?edition=free in a browser runs the real rules against the pretend store, which needs a product ID. */
+  if (previewFree && !P.store.productId) {
+    P = Object.assign({}, P, { store: Object.assign({}, P.store, { productId: "preview-store" }) });
+  }
 
   function load() {
     try { return JSON.parse(window.localStorage.getItem(STORE_KEY)) || null; } catch (e) { return null; }
@@ -96,7 +100,7 @@
       box.textContent = "";
       box.appendChild(el("div", { class: "section-title", text: "License" }));
       box.appendChild(el("p", { class: "lic-status " + (st.pro ? "pro" : "free"), text: st.message }));
-      if (st.status === "preview") { return; }
+      if (st.status === "preview" || st.status === "dev") { return; }
       if (memory && memory.key && !memory.revoked) {
         box.appendChild(el("p", { class: "hint", text: "Key " + memory.key.slice(0, 8) + "-••••••••-••••••••-" + memory.key.slice(-8) + (memory.checkedAt ? " · last confirmed " + new Date(memory.checkedAt).toLocaleDateString() : "") }));
         box.appendChild(el("div", { class: "tool-row" }, [

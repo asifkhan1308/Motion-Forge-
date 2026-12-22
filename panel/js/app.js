@@ -64,8 +64,8 @@
     var badge = document.getElementById("edition");
     if (badge && MF.license) {
       var st = MF.license.state();
-      badge.textContent = st.pro ? "Pro" : "Free";
-      badge.className = "edition " + (st.pro ? "pro" : "free");
+      badge.textContent = st.status === "dev" ? "Dev" : st.pro ? "Pro" : "Free";
+      badge.className = "edition " + (st.status === "dev" ? "dev" : st.pro ? "pro" : "free");
       badge.title = st.message;
     }
   }

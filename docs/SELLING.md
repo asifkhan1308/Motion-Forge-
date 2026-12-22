@@ -56,9 +56,11 @@ PayPal; Gumroad takes 10% plus card fees and handles VAT and sales tax for you.
    Sales page), paste the key from the receipt in **Library › License**, and
    see the Pro tabs open. Try a made-up key too: it must be refused.
 
-Without a product ID the app still runs as the free edition and tells anyone
-with a key to download the latest version, so a mistake here never locks
-anyone out of what they paid for for long, but test it anyway.
+Until you paste the product ID, every build is a **developer build**: all Pro
+tabs are open (that is how you test them in step 0), the header badge says
+**Dev**, and `npm run release` prints a warning. Never upload a build that
+printed that warning; once the ID is in, the badge says **Free** until a key
+is activated.
 
 ## 2. The product page (optional, 15 minutes)
 

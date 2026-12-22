@@ -3207,6 +3207,7 @@ main.view-expressions {
   flex: 0 0 auto;
 }
 .edition.pro { border-color: var(--accent); color: var(--accent); }
+.edition.dev { border-color: #6aa7e0; color: #6aa7e0; }
 .tab .tab-pro { display: none; }
 .tab.locked .tab-pro {
   display: inline-block;
