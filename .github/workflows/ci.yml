@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# A new push to the same branch cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Tests and release zip
@@ -38,6 +43,8 @@ jobs:
         with:
           node-version: 20
       - run: node scripts/check-gumroad.js
+        env:
+          GUMROAD_PRODUCT_ID: ${{ vars.GUMROAD_PRODUCT_ID }}
 
   windows:
     name: Windows installer and signed .zxp
