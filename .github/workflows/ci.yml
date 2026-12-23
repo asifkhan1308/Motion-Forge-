@@ -47,6 +47,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - run: npm ci
       - name: Build (the release folder and installers, as in the zip)
         run: node scripts/build.js
 
@@ -117,6 +118,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - run: npm ci
       - run: node scripts/build.js
       - name: Install from the release zip with the Mac's own bash 3.2, as a double-click would
         run: |
