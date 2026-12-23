@@ -13,8 +13,8 @@ process.env.MF_HOST_KIND = "uxp";
 require("./host.test.js");
 
 test("aehost.js is generated from hostscript.jsx and up to date (npm run gen:uxp)", () => {
-  const { generate } = require("../scripts/gen-aehost.js");
-  assert.equal(fs.readFileSync(path.join(__dirname, "../host/aehost.js"), "utf8"), generate());
+  const { generate, lf } = require("../scripts/gen-aehost.js");
+  assert.equal(lf(fs.readFileSync(path.join(__dirname, "../host/aehost.js"), "utf8")), generate());
 });
 
 test("every host function the panel calls exists in the host", () => {

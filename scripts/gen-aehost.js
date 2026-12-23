@@ -66,8 +66,11 @@ function walk(node, visit, parent) {
   }
 }
 
+/* Line endings do not count: a Windows checkout has CRLF, the generated file LF. */
+function lf(text) { return text.replace(/\r\n/g, "\n"); }
+
 function generate() {
-  const src = fs.readFileSync(SRC, "utf8");
+  const src = lf(fs.readFileSync(SRC, "utf8"));
   const ast = acorn.parse(src, { ecmaVersion: 3, ranges: true });
   const edits = [];                       /* [start, end, text] */
   const declared = new Set();
@@ -227,7 +230,7 @@ if (require.main === module) {
   const out = generate();
   if (process.argv.includes("--check")) {
     const cur = fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8") : "";
-    if (cur !== out) { console.error("host/aehost.js is out of date: run npm run gen:uxp"); process.exit(1); }
+    if (lf(cur) !== out) { console.error("host/aehost.js is out of date: run npm run gen:uxp"); process.exit(1); }
     console.log("host/aehost.js is up to date");
   } else {
     fs.writeFileSync(OUT, out);
@@ -235,4 +238,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { generate };
+module.exports = { generate, lf };
