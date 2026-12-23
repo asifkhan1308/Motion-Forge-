@@ -121,8 +121,10 @@ the listing above have them written in, so change all three together.
 ## 5. Launch posts
 
 Post the free edition, not the sales pitch: people share free tools, and the
-Pro upgrade is one click away inside the panel. Attach a 20–30 second screen
-recording of a spring being applied; motion people buy with their eyes.
+Pro upgrade is one click away inside the panel. Attach `site/demo.mp4` (a
+30-second tour of the real panel, 1280 × 720, captioned, no sound) or, better,
+your own screen recording of a spring applied in After Effects: motion people
+buy with their eyes. Use it as the Gumroad cover video too.
 
 **Reddit — r/AfterEffects, r/motiondesign** (read each subreddit's
 self-promotion rules first; post as a maker, answer every comment)
