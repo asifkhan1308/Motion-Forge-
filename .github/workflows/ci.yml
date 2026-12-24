@@ -1,0 +1,148 @@
+# Tests on every push and pull request, then the real installers on real
+# Windows and macOS machines, a signed .zxp, and a live Gumroad check.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to the same branch cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests and release zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MotionForge-zip
+          path: dist/*.zip
+
+  gumroad:
+    name: Live Gumroad license API check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/check-gumroad.js
+        env:
+          GUMROAD_PRODUCT_ID: ${{ vars.GUMROAD_PRODUCT_ID }}
+
+  windows:
+    name: Windows installer and signed .zxp
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - name: Build (the release folder and installers, as in the zip)
+        run: node scripts/build.js
+
+      - name: Install with Windows PowerShell 5.1, as a double-click would
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          & "$env:GITHUB_WORKSPACE\dist\install-windows.ps1"
+          if ($LASTEXITCODE -ne 0) { throw "installer exited $LASTEXITCODE" }
+          $dest = Join-Path $env:APPDATA "Adobe\CEP\extensions\com.asifkhan.motionforge"
+          foreach ($f in "CSXS\manifest.xml", "panel\index.html", "host\hostscript.jsx", "core\license.js") {
+            if (-not (Test-Path (Join-Path $dest $f))) { throw "missing after install: $f" }
+          }
+          foreach ($n in 9..13) {
+            $v = (Get-ItemProperty "HKCU:\Software\Adobe\CSXS.$n").PlayerDebugMode
+            if ($v -ne "1") { throw "CSXS.$n PlayerDebugMode is '$v'" }
+          }
+          Write-Host "Installed and registry set."
+
+      - name: Reinstall over it, then uninstall
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dest = Join-Path $env:APPDATA "Adobe\CEP\extensions\com.asifkhan.motionforge"
+          New-Item -ItemType File (Join-Path $dest "stale.txt") | Out-Null
+          & "$env:GITHUB_WORKSPACE\dist\install-windows.ps1"
+          if (Test-Path (Join-Path $dest "stale.txt")) { throw "reinstall kept an old file" }
+          & "$env:GITHUB_WORKSPACE\dist\install-windows.ps1" -Uninstall
+          if (Test-Path $dest) { throw "uninstall left $dest" }
+          Write-Host "Reinstall and uninstall work."
+
+      - name: Sign and verify a .zxp with Adobe's ZXPSignCmd
+        shell: pwsh
+        env:
+          ZXP_CERT_P12_BASE64: ${{ secrets.ZXP_CERT_P12_BASE64 }}
+          ZXP_CERT_PASSWORD: ${{ secrets.ZXP_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tool = "$env:RUNNER_TEMP\ZXPSignCmd.exe"
+          Invoke-WebRequest "https://raw.githubusercontent.com/Adobe-CEP/CEP-Resources/master/ZXPSignCMD/4.1.103/win64/ZXPSignCmd.exe" -OutFile $tool
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $cert = "$env:RUNNER_TEMP\cert.p12"
+          # A stable certificate from repository secrets when you add one; otherwise a fresh self-signed one.
+          if ($env:ZXP_CERT_P12_BASE64) {
+            [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:ZXP_CERT_P12_BASE64))
+            $pw = $env:ZXP_CERT_PASSWORD
+          } else {
+            $pw = [guid]::NewGuid().ToString("N")
+            & $tool -selfSignedCert US NA MotionForge MotionForge $pw $cert
+            if ($LASTEXITCODE -ne 0) { throw "certificate failed" }
+          }
+          $zxp = "dist\MotionForge-$version.zxp"
+          & $tool -sign "dist\MotionForge-$version" $zxp $cert $pw -tsa http://timestamp.digicert.com
+          if ($LASTEXITCODE -ne 0) { & $tool -sign "dist\MotionForge-$version" $zxp $cert $pw }
+          if ($LASTEXITCODE -ne 0) { throw "signing failed" }
+          & $tool -verify $zxp -certinfo
+          if ($LASTEXITCODE -ne 0) { throw "verification failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MotionForge-zxp-windows
+          path: dist/*.zxp
+
+  macos:
+    name: macOS installer
+    # GitHub's Apple-silicon pool (macos-latest) has had no free machines; the
+    # installer is plain bash and behaves the same on Intel and Apple silicon.
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: node scripts/build.js
+      - name: Install from the release zip with the Mac's own bash 3.2, as a double-click would
+        run: |
+          set -e
+          mkdir "$RUNNER_TEMP/zip" && cd "$RUNNER_TEMP/zip"
+          ditto -x -k "$GITHUB_WORKSPACE"/dist/MotionForge-*.zip .
+          test -x "Install MotionForge.command"
+          /bin/bash --version | head -1
+          printf '\n' | /bin/bash "./Install MotionForge.command"
+          dest="$HOME/Library/Application Support/Adobe/CEP/extensions/com.asifkhan.motionforge"
+          for f in CSXS/manifest.xml panel/index.html host/hostscript.jsx core/license.js; do test -f "$dest/$f" || { echo "missing $f"; exit 1; }; done
+          for n in 9 10 11 12 13; do test "$(defaults read com.adobe.CSXS.$n PlayerDebugMode)" = 1 || { echo "CSXS.$n not set"; exit 1; }; done
+          touch "$dest/stale.txt"
+          /bin/bash ./install-macos.sh
+          test ! -e "$dest/stale.txt"
+          printf '\n' | /bin/bash "./Uninstall MotionForge.command"
+          test ! -e "$dest"
+          echo "Install, reinstall and uninstall work."

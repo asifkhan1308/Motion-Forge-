@@ -234,6 +234,31 @@ files) and is checked for missing files and matching versions. The build prints
 the `ZXPSignCmd` commands to turn it into a signed `.zxp` (CEP). For UXP, load
 the same folder in UXP Developer Tool and use **Package** to make a `.ccx`.
 
+### Continuous integration
+
+Every push and pull request runs `.github/workflows/ci.yml` on GitHub:
+
+- **Tests and release zip** (Linux): `npm test`, then the build; the zip is
+  saved as the `MotionForge-zip` artifact of the run.
+- **Windows installer and signed .zxp**: unzips the release, runs
+  `install-windows.ps1` in Windows PowerShell 5.1, checks the files and the
+  unsigned-extensions registry keys, reinstalls, uninstalls, then signs the
+  folder with Adobe's `ZXPSignCmd` and verifies it. The `.zxp` is saved as the
+  `MotionForge-zxp-windows` artifact (Actions tab → the run → Artifacts).
+- **macOS installer**: runs `Install MotionForge.command` from the zip,
+  checks the files and `PlayerDebugMode`, reinstalls and uninstalls.
+- **Live Gumroad license API check**: asks Gumroad's real license API about
+  a made-up key and checks that `core/license.js` reads the answer as "not a
+  MotionForge Pro key".
+
+The `.zxp` is signed with a fresh self-signed certificate unless you add two
+repository secrets: `ZXP_CERT_P12_BASE64` (your `.p12`, base64) and
+`ZXP_CERT_PASSWORD`. Set the `GUMROAD_PRODUCT_ID` variable once the product
+exists so the Gumroad check asks about your real product. The double-click
+installers stay the recommended route: Adobe notes that signed `.zxp` files
+can open blank in some 2025 apps unless unsigned extensions are allowed, which
+the installers do.
+
 ## Changes in 0.3.0
 
 - **Free and Pro editions.** Free: Layers, Springs (2 presets and your own
