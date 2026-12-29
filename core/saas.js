@@ -1,25 +1,40 @@
 /*
- * MotionForge core: SaaS Kit engine — merges the 108-template declarative catalog,
- * brand theme tokens, advanced motion/3D/FX settings, comp resolution presets,
- * sorting/filtering, schema validation, and After Effects payload compilation.
+ * MotionForge core: SaaS Kit engine. Merges the template catalogs, what each
+ * template contains (saas-parts.js and the contents files), brand themes,
+ * motion settings, comp presets, search, schema validation and the payload
+ * After Effects builds from.
  *
  * Pure JavaScript (UMD): works in CEP, UXP, browsers and Node tests.
  */
 (function (root, factory) {
+  /* In the panel each file in core/templates/ has its own script tag; in Node they load here. */
+  if (!(typeof window !== "undefined" && window.document) && typeof require === "function") { require("./templates/index.js"); }
   var api = factory(
     (typeof window !== "undefined" && window.MF && window.MF.saasCatalog) || (typeof require === "function" ? require("./saas-catalog.js") : null),
     (typeof window !== "undefined" && window.MF && window.MF.easing) || (typeof require === "function" ? require("./easing.js") : null),
     (typeof window !== "undefined" && window.MF && window.MF.spring) || (typeof require === "function" ? require("./spring.js") : null),
-    (typeof window !== "undefined" && window.MF && window.MF.sequence) || (typeof require === "function" ? require("./sequence.js") : null)
+    (typeof window !== "undefined" && window.MF && window.MF.sequence) || (typeof require === "function" ? require("./sequence.js") : null),
+    (typeof window !== "undefined" && window.MF && window.MF.saasParts) || (typeof require === "function" ? require("./saas-parts.js") : null)
   );
   if (typeof window !== "undefined" && window.document) { window.MF = window.MF || {}; window.MF.saas = api; }
   else if (typeof module === "object" && module.exports) { module.exports = api; }
   else { root.MF = root.MF || {}; root.MF.saas = api; }
-})(this, function (catalog, easingMod, springMod, seqMod) {
+})(this, function (catalog, easingMod, springMod, seqMod, partsMod) {
   "use strict";
 
   var CATEGORIES = catalog ? catalog.CATEGORIES : [];
-  var PRESETS = catalog ? catalog.PRESETS : [];
+  var PRESETS = (catalog ? catalog.PRESETS : []).concat(catalog && partsMod ? partsMod.added.map(catalog.fromDef) : []);
+
+  /* What a template contains also decides its size, its natural length and its written details. */
+  PRESETS.forEach(function (p) {
+    var d = partsMod ? partsMod.get(p.id) : null;
+    if (!d) { return; }
+    if (d.info.dur) { p.defaultDuration = d.info.dur; }
+    if (d.fn && d.info.w) { p.keyframes.dimensions = [d.info.w, d.info.h]; }
+    if (d.info.full) { p.keyframes.dimensions = [1920, 1080]; }
+    p.bestFor = d.info.best || "";
+    p.tip = d.info.tip || "";
+  });
 
   /* Composition resolution / aspect ratio presets for AE Project export & stage preview */
   var COMP_PRESETS = [
@@ -287,9 +302,88 @@
     return Number(spec) || 0;
   }
 
+  function contentsOf(preset) { return partsMod ? partsMod.contentsFor(preset) : null; }
+
+  /* Seconds the template really runs, Speed % included. */
+  function effectiveDuration(preset, settings) {
+    var d = Math.max(0.1, Number(settings.duration) || preset.defaultDuration || 0.8);
+    return d * 100 / Math.max(25, Math.min(300, Number(settings.speedPct) || 100));
+  }
+
+  /* Part of that time the whole layer takes to arrive (0-1); what is inside can keep going after it. */
+  function enterShare(preset) {
+    var c = contentsOf(preset);
+    if (!c || c.isSample) { return 1; }
+    return c.info.enter != null ? c.info.enter : Math.max(0.25, Math.min(1, 0.75 / (c.info.dur || preset.defaultDuration || 0.8)));
+  }
+
+  /* The moves of the whole layer: where each property starts and lands. No times, no easing. */
+  function outerMotion(preset, settings) {
+    var kf = preset.keyframes || {}, tr = kf.tracks || {}, out = [], c = contentsOf(preset);
+    var intensity = Math.max(0.1, Math.min(2.5, Number(settings.intensity) || 1));
+    var ov = Math.max(0, Math.min(10, Number(settings.overshoot) || 0));
+    function add(prop, from, to, spatial) { out.push({ prop: prop, from: from, to: to, spatial: !!spatial }); }
+    /* Full-frame transitions move their own panels; the layer itself stays put. */
+    if (c && c.info.full && c.info.mid != null) { return out; }
+
+    if (tr.opacity) { add("opacity", tr.opacity.from, tr.opacity.to); }
+    if (tr.scale && !(c && c.info.full)) {
+      add("scale",
+        tr.scale.from.map(function (v) { return resolveExprValue(v, settings); }),
+        tr.scale.to.map(function (v) { return resolveExprValue(v, settings); }));
+      if (ov > 0 && out[out.length - 1].to.length >= 2) { out[out.length - 1].overshoot = ov; }
+    }
+    if ((tr.positionX || tr.positionY) && !(c && c.info.full)) {
+      add("positionOffset",
+        [tr.positionX ? resolveExprValue(tr.positionX.offsetFrom, settings) * intensity : 0, tr.positionY ? resolveExprValue(tr.positionY.offsetFrom, settings) * intensity : 0],
+        [tr.positionX ? resolveExprValue(tr.positionX.offsetTo, settings) * intensity : 0, tr.positionY ? resolveExprValue(tr.positionY.offsetTo, settings) * intensity : 0], true);
+    }
+    var rxFrom = tr.rotateX ? resolveExprValue(tr.rotateX.from, settings) : Number(settings.tiltX) || 0;
+    var rxTo = tr.rotateX ? resolveExprValue(tr.rotateX.to, settings) : 0;
+    var ryFrom = tr.rotateY ? resolveExprValue(tr.rotateY.from, settings) : Number(settings.tiltY) || 0;
+    var ryTo = tr.rotateY ? resolveExprValue(tr.rotateY.to, settings) : 0;
+    var rzFrom = Number(settings.rotateZ) || 0;
+    if (Math.abs(rxFrom - rxTo) > 0.01) { add("rotateX", rxFrom * intensity, rxTo); }
+    if (Math.abs(ryFrom - ryTo) > 0.01) { add("rotateY", ryFrom * intensity, ryTo); }
+    if (Math.abs(rzFrom) > 0.01) { add("rotateZ", rzFrom * intensity, 0); }
+    if (tr.blur) { add("blur", resolveExprValue(tr.blur.from, settings) * intensity, resolveExprValue(tr.blur.to, settings)); }
+    return out;
+  }
+
+  /* The same moves read at u (0-1 of the length), for the preview. */
+  function outerAt(preset, settings, u) {
+    var p = evaluateProgress(settings, Math.max(0, Math.min(1, u / enterShare(preset))));
+    var m = { opacity: 1, sx: 1, sy: 1, dx: 0, dy: 0, rx: 0, ry: 0, rz: 0, blur: 0 };
+    outerMotion(preset, settings).forEach(function (t) {
+      function v(i) { return t.from[i] + (t.to[i] - t.from[i]) * p; }
+      var n = typeof t.from === "number" ? t.from + (t.to - t.from) * p : 0;
+      if (t.prop === "opacity") { m.opacity = Math.max(0, Math.min(1, n / 100)); }
+      else if (t.prop === "scale") { m.sx = v(0) / 100; m.sy = v(1) / 100; }
+      else if (t.prop === "positionOffset") { m.dx = v(0); m.dy = v(1); }
+      else if (t.prop === "rotateX") { m.rx = n; }
+      else if (t.prop === "rotateY") { m.ry = n; }
+      else if (t.prop === "rotateZ") { m.rz = n; }
+      else if (t.prop === "blur") { m.blur = Math.max(0, n); }
+    });
+    return m;
+  }
+
+  /* How much a card is scaled so it sits comfortably in the comp: 1 in HD, whatever the orientation. */
+  function fitScale(w, h, comp) {
+    var W = Number(comp && comp.width) || 1920, H = Number(comp && comp.height) || 1080;
+    return Math.min(Math.min(W, H) / 1080, 0.92 * W / w, 0.92 * H / h);
+  }
+
+  /* The compiled inside of a template, sized for the comp when it fills the frame. */
+  function buildContents(preset, settings, comp) {
+    var c = contentsOf(preset);
+    if (!c) { return null; }
+    return partsMod.build(preset, settings, { frame: comp, rows: settings.csvData ? parseChartData(settings.csvData) : [] });
+  }
+
   function buildApplyPayload(preset, settings, dropOpts) {
     dropOpts = dropOpts || {};
-    var dur = Math.max(0.1, Number(settings.duration) || preset.defaultDuration || 0.8);
+    var dur = effectiveDuration(preset, settings);
     var delay = Math.max(0, Number(settings.delay) || 0);
     var startTime = Math.max(0, (Number(dropOpts.startTime) || 0) + delay);
     var curve = (settings.curve || preset.easing || [0.16, 1, 0.3, 1]).slice();
@@ -297,9 +391,7 @@
       curve = easingMod.reverse(curve);
     }
 
-    var intensity = Math.max(0.1, Math.min(2.5, Number(settings.intensity) || 1));
     var kf = preset.keyframes || {};
-    var tr = kf.tracks || {};
     var mode = dropOpts.mode || (preset.type === "modifier" ? "modifier" : "component");
     var brand = settings.brand || defaultBrandTheme();
     var ctrl = settings.controls || {};
@@ -307,53 +399,22 @@
     var headline = ctrl.headline || ctrl.metricLabel || ctrl.toastTitle || ctrl.buttonLabel || ctrl.promptText || ctrl.urlText || ctrl.proPrice || preset.name;
     var subtext = ctrl.toastSub || ctrl.kpiTrend || ctrl.statusLabel || ctrl.wordsList || ctrl.subtext || "";
 
-    var tracks = [];
-    function addTrack(propName, fromVal, toVal, spatial) {
-      var delta = typeof fromVal === "number"
-        ? toVal - fromVal
-        : toVal.map(function (v, idx) { return v - fromVal[idx]; });
-      var ease = easingMod ? easingMod.toAeEase(curve, delta, dur, !!spatial) : { outEase: [{ speed: 0, influence: 16 }], inEase: [{ speed: 0, influence: 70 }] };
-      tracks.push({
-        prop: propName,
-        spatial: !!spatial,
-        from: fromVal,
-        to: toVal,
-        t0: startTime,
-        t1: startTime + dur,
-        outEase: ease.outEase,
-        inEase: ease.inEase
-      });
-    }
+    var enterDur = dur * enterShare(preset);
+    var tracks = outerMotion(preset, settings).map(function (m) {
+      var delta = typeof m.from === "number" ? m.to - m.from : m.to.map(function (v, idx) { return v - m.from[idx]; });
+      var ease = easingMod ? easingMod.toAeEase(curve, delta, enterDur, m.spatial) : { outEase: [{ speed: 0, influence: 16 }], inEase: [{ speed: 0, influence: 70 }] };
+      var t = { prop: m.prop, spatial: m.spatial, from: m.from, to: m.to, t0: startTime, t1: startTime + enterDur, outEase: ease.outEase, inEase: ease.inEase };
+      if (m.overshoot) { t.overshoot = m.overshoot; }
+      return t;
+    });
+    var tiltFrom = 0;
+    tracks.forEach(function (t) { if (t.prop === "rotateX" || t.prop === "rotateY") { tiltFrom = Math.max(tiltFrom, Math.abs(t.from), Math.abs(t.to)); } });
 
-    if (tr.opacity) { addTrack("opacity", tr.opacity.from, tr.opacity.to, false); }
-    if (tr.scale) {
-      var sf = tr.scale.from.map(function (v) { return resolveExprValue(v, settings); });
-      var st = tr.scale.to.map(function (v) { return resolveExprValue(v, settings); });
-      var ov = Math.max(0, Math.min(10, Number(settings.overshoot) || 0));
-      addTrack("scale", sf, st, false);
-      if (ov > 0 && st.length >= 2) { tracks[tracks.length - 1].overshoot = ov; }
-    }
-    if (tr.positionX || tr.positionY) {
-      var dx0 = tr.positionX ? resolveExprValue(tr.positionX.offsetFrom, settings) * intensity : 0;
-      var dx1 = tr.positionX ? resolveExprValue(tr.positionX.offsetTo, settings) * intensity : 0;
-      var dy0 = tr.positionY ? resolveExprValue(tr.positionY.offsetFrom, settings) * intensity : 0;
-      var dy1 = tr.positionY ? resolveExprValue(tr.positionY.offsetTo, settings) * intensity : 0;
-      addTrack("positionOffset", [dx0, dy0], [dx1, dy1], true);
-    }
-    var rxFrom = tr.rotateX ? resolveExprValue(tr.rotateX.from, settings) : Number(settings.tiltX) || 0;
-    var rxTo   = tr.rotateX ? resolveExprValue(tr.rotateX.to, settings)   : 0;
-    var ryFrom = tr.rotateY ? resolveExprValue(tr.rotateY.from, settings) : Number(settings.tiltY) || 0;
-    var ryTo   = tr.rotateY ? resolveExprValue(tr.rotateY.to, settings)   : 0;
-    var rzFrom = Number(settings.rotateZ) || 0;
-    if (Math.abs(rxFrom - rxTo) > 0.01) { addTrack("rotateX", rxFrom * intensity, rxTo, false); }
-    if (Math.abs(ryFrom - ryTo) > 0.01) { addTrack("rotateY", ryFrom * intensity, ryTo, false); }
-    if (Math.abs(rzFrom) > 0.01) { addTrack("rotateZ", rzFrom * intensity, 0, false); }
-    if (tr.blur) {
-      var bFrom = resolveExprValue(tr.blur.from, settings) * intensity;
-      addTrack("blur", bFrom, resolveExprValue(tr.blur.to, settings), false);
-    }
+    var cont = contentsOf(preset);
+    var build = mode !== "modifier" && cont && !cont.isSample ? buildContents(preset, settings, dropOpts.comp) : null;
+    if (build) { delete build.css; }
 
-    var use3D = !!(kf.threeD || Math.abs(rxFrom) > 0.01 || Math.abs(ryFrom) > 0.01 || settings.dofEnabled || settings.cursorTrack);
+    var use3D = !!((kf.threeD && !(build && build.full)) || tiltFrom > 0.01 || settings.dofEnabled || settings.cursorTrack);
     var parsedData = settings.csvData ? parseChartData(settings.csvData) : [];
     var speedPct = Math.max(25, Math.min(300, Number(settings.speedPct) || 100));
 
@@ -372,7 +433,7 @@
       mode: mode,
       targetLayerIndex: dropOpts.targetLayerIndex || null,
       startTime: startTime,
-      duration: Math.round((dur * (100 / speedPct)) * 1000) / 1000,
+      duration: Math.round(dur * 1000) / 1000,
       speedPct: speedPct,
       holdTime: Number(settings.holdTime) || 0.6,
       responsiveTime: settings.responsiveTime !== false,
@@ -418,11 +479,35 @@
       headingFont: brand.headingFont || brand.fontFamily || "Plus Jakarta Sans",
       bodyFont: brand.bodyFont || brand.fontFamily || "DM Sans",
       tracks: tracks,
+      build: build,
       meta: { presetId: preset.id, settings: clone(settings) }
     };
   }
 
-  /* Exports the declarative manifest.json schema for all 114+ templates. */
+  /* ---------- Written details, for the panel's Details section ---------- */
+
+  /* "What's inside", "Use it for", "Good to know" and what can be changed, for any template. */
+  function details(preset, settings) {
+    var c = contentsOf(preset), st = settings || defaultSettings(preset), b = null, inside = [], texts = 0;
+    if (c && !c.isSample) {
+      b = buildContents(preset, st);
+      inside = partsMod.inside(b);
+      b.layers.forEach(function (l) { if (l.t === "t") { texts++; } });
+    }
+    return {
+      inside: inside,
+      layers: b ? b.layers.length : 0,
+      textLayers: texts,
+      size: b && !b.full ? [b.w, b.h] : null,
+      full: !!(b && b.full),
+      cutAt: b && b.mid != null ? b.mid : null,
+      bestFor: preset.bestFor || "",
+      tip: preset.tip || "",
+      change: (preset.controls || []).map(function (k) { return k.label; })
+    };
+  }
+
+  /* Exports the declarative manifest.json schema for every template. */
   function exportManifest(extraPresets) {
     var all = PRESETS.concat(extraPresets || []);
     return {
@@ -447,6 +532,9 @@
           sfxPath: p.sfxPath,
           aspectRatios: p.aspectRatios || ["16:9", "9:16", "1:1"],
           tags: p.tags || [],
+          description: p.description || "",
+          bestFor: p.bestFor || "",
+          tip: p.tip || "",
           controls: {
             textFields: textFields,
             colors: colors,
@@ -463,6 +551,7 @@
   function filterPresets(allPresets, opts) {
     opts = opts || {};
     var q = String(opts.query || "").trim().toLowerCase();
+    var words = q.split(/\s+/);
     var cat = opts.category || "all";
     var type = opts.type || "all";
     var sortBy = opts.sort || "popular";
@@ -489,8 +578,8 @@
 
     if (q) {
       list = list.filter(function (p) {
-        var hay = (p.name + " " + (p.description || "") + " " + p.category + " " + p.type + " " + (p.style || "") + " " + (p.tags || []).join(" ")).toLowerCase();
-        return hay.indexOf(q) >= 0;
+        var hay = (p.name + " " + (p.description || "") + " " + (p.bestFor || "") + " " + p.category + " " + p.type + " " + (p.style || "") + " " + (p.tags || []).join(" ")).toLowerCase();
+        return words.every(function (w) { return hay.indexOf(w) >= 0; });
       });
     }
 
@@ -533,6 +622,14 @@
     evaluateProgress: evaluateProgress,
     validatePreset: validatePreset,
     buildApplyPayload: buildApplyPayload,
+    buildContents: buildContents,
+    contentsOf: contentsOf,
+    effectiveDuration: effectiveDuration,
+    enterShare: enterShare,
+    outerMotion: outerMotion,
+    outerAt: outerAt,
+    fitScale: fitScale,
+    details: details,
     exportManifest: exportManifest,
     filterPresets: filterPresets,
     staggerOffsets: staggerOffsets,

@@ -1,9 +1,7 @@
 /*
- * MotionForge SaaS Kit: 108 popular, declarative SaaS product-video templates
- * organized across 10 categories (Linear, Stripe, Vercel, Apple, Loom, Raycast,
- * Notion, OpenAI, Framer & Figma aesthetics).
- *
- * Pure declarative schema: new templates can be added without modifying UI code.
+ * MotionForge SaaS Kit: the first set of templates and the factory every
+ * template goes through. Entries are plain data: name, category, controls and
+ * how the whole layer moves. What is inside each one lives in core/templates/.
  */
 (function (root, factory) {
   var api = factory();
@@ -43,7 +41,7 @@
     return { path: "sfx/pop-chime.wav", kind: "pop" };
   }
 
-  /* Compact declarative template factory so all 136 entries share exact manifest schema guarantees. */
+  /* Every entry goes through here, so all of them carry the full manifest schema. */
   function tpl(id, name, category, type, style, popular, dur, easing, profile, overshoot, tags, desc, renderVariant, controls, keyframes, extra) {
     var sfx = inferSfx(category, type, id);
     var aeType = category === "backgrounds" ? "background" : (category === "sound-sfx" ? "sfx" : (type === "component" ? "comp" : type));
@@ -91,7 +89,7 @@
     tpl("ui-browser-pop", "Browser Frame Pop-In", "ui-mockups", "component", "Linear", true, 0.8, E_OUT, "snappy-spring", 3,
       ["saas", "window", "3d", "macos", "browser"], "Minimal macOS browser window scaling up with soft 3D perspective tilt.", "ui-browser-pop",
       [
-        { key: "urlText", label: "URL Bar", type: "text", default: "app.linear.app/roadmap" },
+        { key: "urlText", label: "URL Bar", type: "text", default: "app.acme.co/roadmap" },
         { key: "tiltX", label: "3D Tilt X", type: "slider", min: -30, max: 30, step: 1, unit: "deg", default: 12 },
         { key: "tiltY", label: "3D Tilt Y", type: "slider", min: -30, max: 30, step: 1, unit: "deg", default: -8 },
         { key: "borderRadius", label: "Corner Radius", type: "slider", min: 0, max: 32, step: 1, unit: "px", default: 14 },
@@ -293,7 +291,7 @@
     tpl("micro-copy-confirm", "Copy-to-Clipboard Morph", "cursor-micro", "component", "Vercel", false, 0.9, E_OUT, "snappy-spring", 3,
       ["copy", "clipboard", "check", "morph", "snippet"], "Copy icon morphing into an emerald check with confirmation label.", "micro-button-press",
       [
-        { key: "buttonLabel", label: "Copied Label", type: "text", default: "Copied API Key ✓" },
+        { key: "buttonLabel", label: "Copied Label", type: "text", default: "Copied API Key" },
         { key: "showSpinner", label: "Morph State", type: "toggle", default: false }
       ],
       { aeLayerKind: "shape-button", dimensions: [320, 74], tracks: { scale: { from: [94, 94], to: [100, 100] }, opacity: { from: 0, to: 100 } } }
@@ -391,7 +389,7 @@
       ["terminal", "cli", "console", "logs", "mono"], "Monospace command lines streaming in with status checkmarks.", "code-terminal",
       [
         { key: "promptText", label: "Command", type: "text", default: "npx motionforge deploy" },
-        { key: "subtext", label: "Result", type: "text", default: "✓ Ready in 420ms" }
+        { key: "subtext", label: "Result", type: "text", default: "Ready in 420ms" }
       ],
       { aeLayerKind: "text", tracks: { opacity: { from: 0, to: 100 } } }
     ),
@@ -861,7 +859,7 @@
       ["banner", "cta", "trial", "conversion", "outro"], "Full-width outro card with bold value proposition and shimmering CTA button.", "cta-hero",
       [
         { key: "headline", label: "Headline", type: "text", default: "Try free for 14 days" },
-        { key: "buttonLabel", label: "Button", type: "text", default: "Get Started →" }
+        { key: "buttonLabel", label: "Button", type: "text", default: "Get Started" }
       ],
       { aeLayerKind: "shape-window", dimensions: [1100, 380], tracks: { scale: { from: [92, 92], to: [100, 100] }, opacity: { from: 0, to: 100 } } }
     ),
@@ -919,7 +917,7 @@
       ["npm", "cli", "install", "terminal", "progress"], "Dark terminal executing an install command with smooth progress completion.", "code-terminal",
       [
         { key: "promptText", label: "CLI Command", type: "text", default: "npm i @acme/sdk" },
-        { key: "subtext", label: "Done Message", type: "text", default: "✓ Installed in 0.8s" }
+        { key: "subtext", label: "Done Message", type: "text", default: "Installed in 0.8s" }
       ],
       { aeLayerKind: "shape-window", dimensions: [760, 280], tracks: { opacity: { from: 0, to: 100 } } }
     ),
@@ -1082,7 +1080,7 @@
       ["brutalist", "launch", "contrast", "cta", "bold"], "Hard-edged high-contrast Swiss/brutalist launch announcement card with offset shadow.", "cta-hero",
       [
         { key: "headline", label: "Launch Headline", type: "text", default: "BUILT FOR SPEED" },
-        { key: "buttonLabel", label: "CTA Label", type: "text", default: "START FREE →" }
+        { key: "buttonLabel", label: "CTA Label", type: "text", default: "START FREE" }
       ],
       { aeLayerKind: "shape-window", dimensions: [820, 440], tracks: { scale: { from: [90, 90], to: [100, 100] }, opacity: { from: 0, to: 100 } } }
     ),
@@ -1387,8 +1385,45 @@
     )
   ];
 
+  /* ---------- Templates defined next to their contents (core/templates/) ---------- */
+
+  /* How a whole card can arrive. Contents then animate on their own. */
+  var MOVES = {
+    pop: { opacity: { from: 0, to: 100 }, scale: { from: [88, 88], to: [100, 100] }, positionY: { offsetFrom: 24, offsetTo: 0 } },
+    rise: { opacity: { from: 0, to: 100 }, positionY: { offsetFrom: 56, offsetTo: 0 } },
+    drop: { opacity: { from: 0, to: 100 }, positionY: { offsetFrom: -56, offsetTo: 0 } },
+    left: { opacity: { from: 0, to: 100 }, positionX: { offsetFrom: -120, offsetTo: 0 } },
+    right: { opacity: { from: 0, to: 100 }, positionX: { offsetFrom: 120, offsetTo: 0 } },
+    slam: { opacity: { from: 0, to: 100 }, scale: { from: [140, 140], to: [100, 100] } },
+    tilt: { opacity: { from: 0, to: 100 }, scale: { from: [90, 90, 100], to: [100, 100, 100] }, positionY: { offsetFrom: 40, offsetTo: 0 }, rotateX: { from: 14, to: 0 }, rotateY: { from: -12, to: 0 } },
+    fade: { opacity: { from: 0, to: 100 } }
+  };
+  var CURVES = { out: E_OUT, apple: E_APPLE, bounce: E_BOUNCE, whip: E_WHIP, sine: E_SINE };
+  var PROFILES = { out: "smooth-ease", apple: "apple-focus", bounce: "bouncy", whip: "smooth-ease", sine: "smooth-ease" };
+
+  /*
+   * { id, name, cat, tags, desc, controls: [[key, label, default, ...]], move,
+   *   ease, type, style, pop, tracks, over }
+   * Control shorthand by default value: text -> text, true/false -> toggle,
+   * number -> slider [key, label, value, min, max, step, unit], array -> select [key, label, options]
+   */
+  function fromDef(d) {
+    var controls = (d.controls || []).map(function (c) {
+      if (c[2] instanceof Array) { return { key: c[0], label: c[1], type: "select", options: c[2], default: c[2][0] }; }
+      if (typeof c[2] === "boolean") { return { key: c[0], label: c[1], type: "toggle", default: c[2] }; }
+      if (typeof c[2] === "number") { return { key: c[0], label: c[1], type: "slider", default: c[2], min: c[3], max: c[4], step: c[5] || 1, unit: c[6] || "" }; }
+      return { key: c[0], label: c[1], type: "text", default: c[2] };
+    });
+    var type = d.type || "component", ease = d.ease || "out", tracks = d.tracks || MOVES[d.move || "pop"];
+    return tpl(d.id, d.name, d.cat, type, d.style || "SaaS", !!d.pop, d.dur || 2, CURVES[ease], PROFILES[ease], d.over == null ? (ease === "bounce" ? 4 : 2) : d.over,
+      d.tags, d.desc, d.id, controls,
+      { aeLayerKind: type === "modifier" ? "modifier" : "shape-window", dimensions: [960, 600], threeD: !!(tracks.rotateX || tracks.rotateY), tracks: tracks },
+      { loopDefault: !!d.loop });
+  }
+
   return {
     CATEGORIES: CATEGORIES,
-    PRESETS: PRESETS
+    PRESETS: PRESETS,
+    fromDef: fromDef
   };
 });
