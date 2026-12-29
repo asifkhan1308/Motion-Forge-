@@ -452,11 +452,9 @@
         c.save();
         c.beginPath(); c.rect(fx0, fy0, frameW, frameH); c.clip();
         c.translate(fx0, fy0);
-        var pEase = S.evaluateProgress({ easingProfile: "snappy-spring", overshoot: 2 }, hit.progress);
         P.renderMixedMedia(
-          c, frameW, frameH, hit.beat.id, hit.progress, pEase, hit.localTime,
+          c, frameW, frameH, hit.beat.id, hit.progress, hit.localTime,
           { headline: hit.beat.headline, subcopy: hit.beat.subcopy, posterizeFps: 12 },
-          { font: '"Plus Jakarta Sans", sans-serif', mono: '"JetBrains Mono", monospace' },
           {
             disableDualFps: !state.dualFps,
             grainAmount: state.grain ? 0.9 : 0,

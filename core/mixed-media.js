@@ -127,7 +127,7 @@
       sfxKind: "tick",
       voiceover: "Your browsing history, turned into a 12-slide documentary about your life choices.",
       headline: "4,812 VISITS",
-      subcopy: "KODAK 400TX · SLIDE 02 / 12",
+      subcopy: "FILM 400 · SLIDE 02 / 12",
       videoGenPrompt: "High-velocity 60fps whip-pan across a horizontal 12-slide reel framed as perforated Kodak/Fuji 35mm film contact sheets with glowing sprocket holes and amber frame numbers. Camera brakes with reverse optics bulge onto Slide 02 displaying bold odometer count-up '4,812 VISITS' on deep ink (#0b0b0f) with acid lime accents."
     },
     {
@@ -246,9 +246,9 @@
       dualFps: true,
       sfxKind: "click",
       voiceover: "And before you panic, it all runs on your device. No servers, no full web addresses, no search terms. Health sites? Hidden automatically.",
-      headline: "google.com",
+      headline: "example.com",
       subcopy: "0 SERVERS · NO FULL URLS · NO SEARCH TERMS",
-      videoGenPrompt: "High-contrast bright yellow (#ffe01a) frame. A full browser URL pill slides through a crisp matte ink slicer blade trimming cleanly down to 'google.com'. Three bold rubber-stamp badges drop in at 12fps ('0 SERVERS', 'NO FULL URLS', 'NO SEARCH TERMS'). A 'HEALTH' card glides behind a heavy frosted glass refraction block and flips to 'PRIVATE'."
+      videoGenPrompt: "High-contrast bright yellow (#ffe01a) frame. A full browser URL pill slides through a crisp matte ink slicer blade trimming cleanly down to 'example.com'. Three bold rubber-stamp badges drop in at 12fps ('0 SERVERS', 'NO FULL URLS', 'NO SEARCH TERMS'). A 'HEALTH' card glides behind a heavy frosted glass refraction block and flips to 'PRIVATE'."
     },
     {
       num: "11",

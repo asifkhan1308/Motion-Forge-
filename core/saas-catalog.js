@@ -982,7 +982,7 @@
       ],
       { aeLayerKind: "shape-window", dimensions: [320, 96], tracks: { opacity: { from: 0, to: 100 } } }
     ),
-    tpl("collab-slack-alert", "Slack Integration Alert", "social-collab", "component", "Linear", true, 0.9, E_OUT, "snappy-spring", 3,
+    tpl("collab-slack-alert", "Team Chat Release Alert", "social-collab", "component", "Linear", true, 0.9, E_OUT, "snappy-spring", 3,
       ["slack", "integration", "alert", "channel", "bot"], "Formatted Slack channel notification card sliding cleanly into view.", "data-toast-stack",
       [
         { key: "toastTitle", label: "Channel", type: "text", default: "#releases · Shipped v2.4" },
@@ -1304,10 +1304,10 @@
       { aeLayerKind: "text", dimensions: [1480, 420], tracks: { scale: { from: [122, 122], to: [100, 100] }, opacity: { from: 0, to: 100 } } }
     ),
     tpl("mm-04-momentum-film", "Momentum 35mm Film Contact Sheet", "mixed-media", "component", "Pixflow", true, 3.4, E_OUT, "snappy-spring", 2,
-      ["mixed-media", "35mm", "kodak", "whip-pan", "odometer", "slideshow"], "High-velocity whip-pan through perforated 35mm contact sheets locking onto an odometer visit counter.", "mm-04-momentum-film",
+      ["mixed-media", "35mm", "film", "whip-pan", "odometer", "slideshow"], "High-velocity whip-pan through perforated 35mm contact sheets locking onto an odometer visit counter.", "mm-04-momentum-film",
       [
         { key: "headline", label: "Counter Value", type: "text", default: "4,812 VISITS" },
-        { key: "subcopy", label: "Film Edge Stamp", type: "text", default: "KODAK 400TX · SLIDE 02 / 12" }
+        { key: "subcopy", label: "Film Edge Stamp", type: "text", default: "FILM 400 · SLIDE 02 / 12" }
       ],
       { aeLayerKind: "shape-window", dimensions: [1400, 760], tracks: { positionX: { offsetFrom: 420, offsetTo: 0 }, opacity: { from: 0, to: 100 } } }
     ),
@@ -1354,7 +1354,7 @@
     tpl("mm-10-privacy-slicer", "URL Matte Slicer & Frosted Glass Privacy", "mixed-media", "component", "Pixflow", true, 4.0, E_OUT, "snappy-spring", 2,
       ["mixed-media", "privacy", "glass-blur", "slicer", "stamps", "yellow"], "Bright Yellow privacy sequence: matte URL slicer, 12fps stamp drops, and frosted-glass HEALTH redaction.", "mm-10-privacy-slicer",
       [
-        { key: "headline", label: "Trimmed Domain", type: "text", default: "google.com" },
+        { key: "headline", label: "Trimmed Domain", type: "text", default: "example.com" },
         { key: "subcopy", label: "Privacy Stamps", type: "text", default: "0 SERVERS · NO FULL URLS · NO SEARCH TERMS" }
       ],
       { aeLayerKind: "shape-window", dimensions: [1280, 700], tracks: { opacity: { from: 0, to: 100 } } }
@@ -1367,8 +1367,8 @@
       ],
       { aeLayerKind: "shape-window", dimensions: [1280, 720], threeD: true, tracks: { scale: { from: [90, 90, 100], to: [100, 100, 100] }, opacity: { from: 0, to: 100 } } }
     ),
-    tpl("mm-12-cta-split", "Diagonal Split: Chrome Allow & Zip Drop", "mixed-media", "component", "Pixflow", true, 2.8, E_OUT, "snappy-spring", 2,
-      ["mixed-media", "split-screen", "diagonal", "chrome", "cta", "drop-zone"], "Animated diagonal divider splitting Ink & Paper: Chrome ALLOW click ripple vs .zip ticket drop zone.", "mm-12-cta-split",
+    tpl("mm-12-cta-split", "Diagonal Split: Allow Button & File Drop", "mixed-media", "component", "Pixflow", true, 2.8, E_OUT, "snappy-spring", 2,
+      ["mixed-media", "split-screen", "diagonal", "chrome", "cta", "drop-zone"], "Animated diagonal divider: a permission box with a pressed button on one side, a file landing in a drop zone on the other.", "mm-12-cta-split",
       [
         { key: "headline", label: "Left CTA", type: "text", default: "ALLOW" },
         { key: "subcopy", label: "Right Drop Label", type: "text", default: "DROP HISTORY.ZIP" }

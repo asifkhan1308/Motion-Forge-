@@ -9,7 +9,7 @@
  *   - the exported .jsx makes the same precomp in a new project
  *   - the panel draws it on a canvas, so the preview is what you get
  *
- * build:  { v, name, w, h, pad, dur, full, mid?, curves, fonts, css, layers }
+ * build:  { v, name, w, h, pad, dur, full, fit, mid?, curves, fonts, css, layers }
  * layer:  { id, sig, n, t: "s" | "t", px, py, k?, bl?, sh? } back to front, plus
  *   shape: g: [{ n, px, py, k?, i: [item] }]
  *   text:  s, x, y, sz, lh, al, c, a, ff, ls, mw?, fx?, mk?
@@ -42,9 +42,10 @@
     [0.34, 1.4, 0.64, 1],             /* 6 overshoot: scale and rotation only */
     [0.37, 0, 0.63, 1],               /* 7 sine: idle loops */
     [0.11, 0, 0.5, 0],                /* 8 go: speeds up into a cut */
-    [0.5, 1, 0.89, 1]                 /* 9 stop: slows down out of it, at the speed 8 ends with */
+    [0.5, 1, 0.89, 1],                /* 9 stop: slows down out of it, at the speed 8 ends with */
+    "hold"                            /* 10 hold: jumps, for stop-motion and blinking */
   ];
-  var OUT = 0, INOUT = 1, EVEN = 2, IN = 3, SOFT = 4, WHIP = 5, BACK = 6, SINE = 7, GO = 8, STOP = 9;
+  var OUT = 0, INOUT = 1, EVEN = 2, IN = 3, SOFT = 4, WHIP = 5, BACK = 6, SINE = 7, GO = 8, STOP = 9, HOLD = 10;
 
   function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
   function r2(n) { return Math.round(n * 100) / 100; }
@@ -367,6 +368,7 @@
     this.set = settings;
     this.c = settings.controls || {};
     this.w = env.w; this.h = env.h;
+    this.fw = env.fw || env.w; this.fh = env.fh || env.h;
     this.dur = env.dur;
     this.pal = env.pal;
     this.rows = env.rows || [];
@@ -388,6 +390,12 @@
     this.levels.push(this.level);
     this.unit = null;
     return this;
+  };
+
+  /* Colour over the whole frame, whatever its shape. */
+  K.bleed = function (name, color, an) {
+    var k = this, x = (k.w - k.fw) / 2, y = (k.h - k.fh) / 2;
+    return this.g(name, an, function () { k.box(x - 4, y - 4, k.fw + 8, k.fh + 8, { f: color, rr: 0 }); });
   };
 
   /* A named group that moves as one: name shows in After Effects and in "What's inside". */
@@ -554,7 +562,7 @@
     return this._push({
       t: 1, s: lines.join("\r"), x: x, y: y, sz: size, lh: lh, al: al, c: o.c || "text", a: o.a, w: w,
       ff: mono ? "m" : (o.f === "body" ? "b" : (o.f === "head" ? "h" : (size >= 30 || w >= 700 ? "h" : "b"))),
-      ls: o.ls || 0, mw: o.mw || 0, fx: o.fx, an: o.an, n: o.n, mk: o.mask, pv: o.pv,
+      ls: o.ls || 0, mw: o.mw || 0, fx: o.fx, an: o.an, n: o.n, mk: o.mask, pv: o.pv, like: o.like,
       b: [x0, y - size * 0.5, x0 + wide, y + size * 0.5 + (lines.length - 1) * lh * size]
     });
   };
@@ -1004,6 +1012,7 @@
       if (p.c === "primary" || p.c === "secondary") { l.tk = p.c; }
       if (p.mw) { l.mw = r2(p.mw); }
       if (p.mk) { l.mk = 1; }
+      if (p.like) { l.like = p.like; }
       if (p.fx) { l.fx = (p.fx instanceof Array ? p.fx : [p.fx]).map(function (f) { return fxOut(f, p); }); }
       k = keysOut(T, false);
       if (k) { l.k = k; }
@@ -1089,9 +1098,14 @@
       if (ck) { for (; first < layers.length; first++) { layers[first].ck = ck; } }
     });
 
+    /* A text that copies another one's words follows it by name in After Effects. */
+    layers.forEach(function (l) {
+      var src = l.like && layers.filter(function (m) { return m.id === l.like + "/0"; })[0];
+      if (src) { l.like = src.n; } else { delete l.like; }
+    });
     layers.forEach(function (l) { l.sig = hash(JSON.stringify(l) + dur); });
     return {
-      v: 1, name: env.name, w: kit.w, h: kit.h, pad: env.pad, dur: r3(dur), full: env.full ? 1 : 0, mid: env.mid == null ? undefined : r3(env.mid * dur),
+      v: 1, name: env.name, w: kit.fw, h: kit.fh, pad: env.pad, dur: r3(dur), full: env.full ? 1 : 0, fit: env.fit || 1, mid: env.mid == null ? undefined : r3(env.mid * dur),
       curves: CURVES, fonts: fonts, css: css, layers: layers
     };
   }
@@ -1105,6 +1119,8 @@
    * info: { w, h, card, enter, full, mid, pad, best, tip, sample }
    *   enter  part of the length the whole card takes to arrive (0-1, default 1)
    *   full   fills the comp instead of sitting on a card
+   *   stage  [w, h] with full: the drawing area, fitted into the comp whatever its
+   *          shape; k.fw and k.fh are the whole frame around it, k.bleed() covers it
    *   mid    transitions: when the screen is fully covered (0-1), where your cut goes
    *   sample modifiers: which stand-in the preview moves; nothing is added in After Effects
    *   size   function (controls) -> [w, h], for cards that follow the length of their copy
@@ -1140,17 +1156,18 @@
    * Returns null when there is nothing inside to build.
    */
   function build(preset, settings, opts) {
-    var d = contentsFor(preset), info, full, w, h, kit, env, fr, sz;
+    var d = contentsFor(preset), info, full, w, h, kit, env, fr, sz, fit = 1;
     if (!d) { return null; }
     opts = opts || {};
     info = d.isSample ? d.base : d.info; full = !!info.full; fr = opts.frame || {};
     sz = info.size ? info.size((settings && settings.controls) || {}) : [info.w, info.h];
     w = full ? Math.round(Number(fr.width) || 1920) : Math.round(sz[0]); h = full ? Math.round(Number(fr.height) || 1080) : Math.round(sz[1]);
-    env = { w: w, h: h, dur: durationOf(preset, settings), pal: palette(settings), rows: opts.rows, own: opts.own, name: preset.name, full: full, mid: d.info.mid, pad: full ? 0 : (info.pad == null ? 130 : info.pad), card: full || info.card === null ? null : (info.card || {}) };
+    if (full && info.stage) { fit = Math.min(w / info.stage[0], h / info.stage[1]); }
+    env = { w: fit === 1 && !info.stage ? w : info.stage[0], h: fit === 1 && !info.stage ? h : info.stage[1], fw: Math.ceil(w / fit - 0.01), fh: Math.ceil(h / fit - 0.01), fit: Math.round(fit * 1e5) / 1e5, dur: durationOf(preset, settings), pal: palette(settings), rows: opts.rows, own: opts.own, name: preset.name, full: full, mid: d.info.mid, pad: full ? 0 : (info.pad == null ? 130 : info.pad), card: full || info.card === null ? null : (info.card || {}) };
     kit = new Kit(d, settings, env);
     kit.full = full;
     kit.cr = env.card && env.card.r != null ? (env.card.r === "pill" ? h / 2 : env.card.r) : Math.min(env.pal.radius * 1.5, h / 2);
-    d.fn.call(kit, kit, kit.c, w, h);
+    d.fn.call(kit, kit, kit.c, kit.w, kit.h);
     return compile(kit, env);
   }
 
@@ -1174,7 +1191,7 @@
 
   /* ---------- Reading keyframes back (for the canvas preview) ---------- */
 
-  var fns = CURVES.map(function (c) { return easing ? easing.cubicBezier(c[0], c[1], c[2], c[3]) : function (x) { return x; }; });
+  var fns = CURVES.map(function (c) { return c === "hold" ? function () { return 0; } : easing ? easing.cubicBezier(c[0], c[1], c[2], c[3]) : function (x) { return x; }; });
 
   /* Value of a track at t seconds; loops use lt, the time since the start without a stop. */
   function at(track, t, lt) {
@@ -1221,7 +1238,7 @@
   }
 
   return {
-    CURVES: CURVES, ICONS: ICONS, EASE: { OUT: OUT, INOUT: INOUT, EVEN: EVEN, IN: IN, SOFT: SOFT, WHIP: WHIP, BACK: BACK, SINE: SINE, GO: GO, STOP: STOP },
+    CURVES: CURVES, ICONS: ICONS, EASE: { OUT: OUT, INOUT: INOUT, EVEN: EVEN, IN: IN, SOFT: SOFT, WHIP: WHIP, BACK: BACK, SINE: SINE, GO: GO, STOP: STOP, HOLD: HOLD },
     define: define, add: add, added: ADDED, sample: sample, get: get, contentsFor: contentsFor, registry: REG, samples: SAMPLES,
     build: build, inside: inside, palette: palette, color: color, durationOf: durationOf,
     at: at, countText: countText, textWidth: textWidth, wrap: wrap, fontNames: fontNames, mix: mix, hexRgb: hexRgb, comma: comma, short: short

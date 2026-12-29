@@ -301,7 +301,7 @@
   }, function (k, c, w, h) {
     var n = 5, st = lim(num(c.stagger, 0.06) * 1.2, 0.02, 0.12), i;
     for (i = 0; i < n; i++) { (function (j) { k.g("Person " + (j + 1), { pop: [0.08 + j * st, 0.3 + j * st, 0], left: null }, function () { k.avatar(70 + j * 54, h / 2, 38, j, { ring: "solid", rw: 5 }); }); })(i); }
-    k.g("More people", { pop: [0.08 + n * st, 0.3 + n * st, 0] }, function () { k.dot(70 + n * 54, h / 2, 38, { f: "raised2", s: "solid", sw: 5 }); k.text(c.memberCount, 70 + n * 54, h / 2, 23, { w: 800, al: "c", mw: 62, n: "Count" }); });
+    k.g("More people", { pop: [0.08 + n * st, 0.3 + n * st, 0] }, function () { k.dot(70 + n * 54, h / 2, 38, { f: "solid", s: "solid", sw: 5 }); k.dot(70 + n * 54, h / 2, 38, { f: "raised2" }); k.text(c.memberCount, 70 + n * 54, h / 2, 23, { w: 800, al: "c", mw: 62, n: "Count" }); });
     k.g("Online", { left: [0.56, 0.8, 18] }, function () { k.dot(412, 62, 8, { f: "success", an: { pulse: [35, 100, 0.7] } }); k.text("Working now", 430, 62, 21, { w: 700, n: "Title" }); k.text("in Product launch", 404, 92, 17, { c: "muted", mw: w - 434, n: "Place" }); });
   });
 
