@@ -16,6 +16,7 @@ const S = require("../core/saas.js");
 const P = require("../core/saas-parts.js");
 const ST = require("../core/selftest.js");
 const E = require("../core/ae-export.js");
+const MM = require("../core/mixed-media.js");
 const selfTestDeps = require("./selftest-deps.js");
 
 const HOST = fs.readFileSync(path.join(__dirname, "../host/hostscript.jsx"), "utf8");
@@ -579,6 +580,22 @@ test("an exported project keeps its switches: transparency, modifiers, end times
   assert.equal(kit.list.length, 4, "a modifier without a template before it makes no empty card");
   assert.equal(alerts.length, 1);
   assert.match(alerts[0], /not installed.*PlusJakartaSans/s);
+});
+
+test("the exported promo reel plays its 13 scenes end to end, with grain and the voiceover as markers", () => {
+  const { sim, alerts } = runScript(MM.buildMasterAeProjectScript({ compName: "Reel" }), { fonts: null }), reel = sim.comp("Reel");
+  assert.deepEqual(alerts, []);
+  assert.equal(reel.duration, MM.TOTAL_DURATION);
+  assert.deepEqual(reel.marks.keys.map((k) => k.t), MM.BEATS.map((b) => b.startTime));
+  assert.deepEqual(reel.list.map((L) => L.name).slice(0, 2), ["CONTROLS", "MF · Film Grain"]);
+  const grain = reel.list[1].find("ADBE Effect Parade").kids[0];
+  assert.equal(grain.match, "ADBE Noise2");
+  assert.equal(Sim.evaluate(grain.kids[0], 0), 8);
+  MM.BEATS.forEach((b) => {
+    const L = reel.list.find((x) => x.name === "MF · " + S.getPreset(b.id).name);
+    close([L.start, L.outP], [b.startTime, b.startTime + b.duration], 1e-3, b.id);
+    assert.ok(L.source.list.length > 2, b.id + " has its contents");
+  });
 });
 
 test("an exported script is plain ASCII ES3 whatever the words are, and names what stopped it", () => {

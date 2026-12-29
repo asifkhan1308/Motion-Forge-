@@ -2042,12 +2042,20 @@ function mfSaasControls(comp, args) {
   return ctrl;
 }
 
+/* Film grain over the whole comp, on one layer you can switch off. */
+function mfSaasGrain(comp, amount) {
+  var ly = comp.layers.addSolid([0.5, 0.5, 0.5], "MF \u00b7 Film Grain", comp.width, comp.height, 1, comp.duration), fx = ly.property("ADBE Effect Parade");
+  ly.adjustmentLayer = true;
+  if (fx.canAddProperty("ADBE Noise2")) { fx.addProperty("ADBE Noise2").property(1).setValue(Math.min(100, amount)); }
+}
+
 /*
  * Makes a comp from a kit: the CONTROLS layer, a backdrop and every item with
  * its contents, in a folder of its own. scripts/gen-project-jsx.js copies this
  * function and all it calls into the project scripts that Export writes.
  * args: { compName, width, height, fps, duration, bgColor, transparentBg?,
- *         primaryRgb ..., reduceProject?, saveAepDialog?,
+ *         primaryRgb ..., reduceProject?, saveAepDialog?, grain? (percent),
+ *         markers?: [{ t, duration, comment }],
  *         items: [apply payloads, each with an optional endTime; a modifier
  *                 animates the template made just before it] }
  */
@@ -2082,6 +2090,12 @@ function mfBuildProject(args) {
         if (!known) { missing.push(font); }
       }
     }
+    for (i = 0; args.markers && i < args.markers.length; i++) {
+      j = new MarkerValue(String(args.markers[i].comment));
+      j.duration = Math.max(0, Number(args.markers[i].duration) || 0);
+      comp.markerProperty.setValueAtTime(args.markers[i].t, j);
+    }
+    if (args.grain > 0) { mfSaasGrain(comp, args.grain); }
     ctrl.moveToBeginning();
     try { comp.openInViewer(); } catch (e1) {}
     if (args.reduceProject) { try { app.project.reduceProject([comp]); } catch (e2) {} }

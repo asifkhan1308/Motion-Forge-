@@ -38,7 +38,7 @@
   /*
    * kit: { compName, width, height, fps, duration, brand, items: [payloads of
    *        buildApplyPayload, each with an optional endTime], transparentBg?,
-   *        bgColor?, reduceProject?, saveAepDialog? }
+   *        bgColor?, reduceProject?, saveAepDialog?, grain?, markers? }
    */
   function generateAeProjectScript(kit) {
     kit = kit || {};
@@ -55,6 +55,8 @@
       surfaceRgb: rgb(brand.surfaceColor), surfaceLightRgb: rgb(brand.surfaceLight || "#FFFFFF"),
       reduceProject: !!kit.reduceProject,
       saveAepDialog: kit.saveAepDialog !== false,
+      grain: Number(kit.grain) || 0,
+      markers: kit.markers || [],
       items: items
     };
     var plain = literal(name).slice(1, -1).replace(/\*\//g, "* /");

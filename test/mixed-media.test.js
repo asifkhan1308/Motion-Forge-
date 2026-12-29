@@ -52,29 +52,21 @@ test("Mixed-Media Reel strictly alternates optical and kinetic transitions with 
   assert.equal(mm.getBeatById("does-not-exist"), null);
 });
 
-test("buildMasterAeProjectScript emits strict-ES3 ExtendScript with CONTROLS Null, 13 Beat Precomps, posterizeTime(12), and Optical Texture Stack", () => {
-  const script = mm.buildMasterAeProjectScript({
-    width: 1920,
-    height: 1080,
-    fps: 60,
-    posterizeFps: 12,
-    grainOpacity: 10,
-    rgbSplitPx: 1.5,
-    saveDialog: true
+test("the master kit holds all 13 scenes with their contents, cut end to end, and the voiceover as markers", () => {
+  const kit = mm.masterKit({ width: 1080, height: 1920 });
+  assert.deepEqual(kit.items.map((x) => x.presetId), mm.BEATS.map((b) => b.id));
+  kit.items.forEach((x, i) => {
+    assert.ok(x.build && x.build.full && x.build.w === 1080 && x.build.h === 1920, x.presetId + " fills the vertical frame");
+    assert.equal(x.startTime, mm.BEATS[i].startTime);
+    if (i) { assert.equal(kit.items[i - 1].endTime, x.startTime, "no gap before " + x.presetId); }
   });
-
-  /* Must parse as strict ES3 for After Effects ExtendScript */
-  assert.doesNotThrow(() => acorn.parse(script, { ecmaVersion: 3 }));
-  assert.ok(script.includes("_WebWrapped_MixedMedia_Kit"));
-  assert.ok(script.includes('"CONTROLS"'));
-  assert.ok(script.includes("posterizeTime(12)"));
-  assert.ok(script.includes("FX · Optics Compensation"));
-  assert.ok(script.includes("FX · Chromatic RGB Split"));
-  assert.ok(script.includes("FX · 35mm Fine Grain"));
-  assert.ok(script.includes("app.project.saveWithDialog()"));
-  for (const b of mm.BEATS) {
-    assert.ok(script.includes(`Beat_${b.num}_`), `missing beat comp for ${b.num}`);
-  }
+  assert.equal(kit.items[12].endTime, mm.TOTAL_DURATION);
+  assert.equal(kit.markers.length, 13);
+  assert.ok(kit.markers.every((m, i) => m.comment.includes(mm.BEATS[i].voiceover)));
+  /* The 12 fps and colour split switches reach the scenes. */
+  const smooth = mm.masterKit({ dualFps: false, rgbSplit: false }), changed = kit.items.filter((x, i) => JSON.stringify(x.meta.settings.controls) !== JSON.stringify(smooth.items[i].meta.settings.controls));
+  assert.ok(changed.length >= 2);
+  assert.doesNotThrow(() => acorn.parse(mm.buildMasterAeProjectScript({}), { ecmaVersion: 3 }));
 });
 
 test("exportCondensedPrompts and exportCompStructureGuide include all 13 beats", () => {
@@ -83,8 +75,7 @@ test("exportCondensedPrompts and exportCompStructureGuide include all 13 beats",
   for (const b of mm.BEATS) {
     assert.ok(prompts.includes(`Beat ${b.num}`), `missing Beat ${b.num} in condensed prompts`);
     assert.ok(prompts.includes(b.voiceover), `missing VO for Beat ${b.num}`);
-    assert.ok(guide.includes(`Beat_${b.num}_`), `missing Beat_${b.num} in comp structure guide`);
+    assert.ok(guide.includes(`${b.num} ${b.shortTitle}`), `missing scene ${b.num} in the comp structure guide`);
   }
-  assert.ok(guide.includes("FX · 35mm Fine Grain"));
-  assert.ok(guide.includes("posterizeTime(12)"));
+  assert.ok(guide.includes("MF · Film Grain"));
 });

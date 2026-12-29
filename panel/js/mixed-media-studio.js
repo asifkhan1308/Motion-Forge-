@@ -2,9 +2,9 @@
  * MotionForge studio: Mixed-Media Promo Reel ("WebWrapped × Pixflow").
  *
  * Interactive 60fps/12fps dual-framerate 13-beat promo film player, storyboard
- * sequencer, Optical Texture Stack controller, condensed scene-by-scene AI video
- * prompt generator (Higgsfield / Runway / Kling), and strict-ES3 After Effects
- * 60fps Master Comp (.jsx -> .aep) builder.
+ * sequencer, condensed scene-by-scene AI video prompt generator (Higgsfield /
+ * Runway / Kling), and the whole reel as an After Effects project: 13 editable
+ * scenes, voiceover markers and film grain.
  */
 (function (MF) {
   "use strict";
@@ -41,7 +41,6 @@
 
   function mount(root, ctx) {
     var MM = MF.mixedMedia;
-    var S = MF.saas;
     var P = MF.saasPreview;
 
     var state = {
@@ -49,8 +48,8 @@
       loopSingle: false,
       aspect: "16:9",       /* "16:9" | "9:16" */
       dualFps: true,        /* 12fps posterize on cutouts/brush/stickers */
-      grain: true,          /* 35mm fine grain 10% */
-      rgbSplit: true,       /* 1.5px chromatic impact split */
+      grain: true,          /* 8% film grain over everything */
+      rgbSplit: true,       /* colour split on the hard hits */
       sfx: false,
       time: 0,
       activeBeatIdx: 0,
@@ -67,52 +66,71 @@
         : { width: 1920, height: 1080, ratio: 16 / 9 };
     }
 
+    /* The three switches, as the shared reel builder wants them. */
+    function reelOptions(res) {
+      return { dualFps: state.dualFps, rgbSplit: state.rgbSplit, comp: { width: res.width, height: res.height } };
+    }
+
+    function missingFonts(res) {
+      return res && res.missingFonts && res.missingFonts.length ? " Not installed: " + res.missingFonts.join(", ") + "." : "";
+    }
+
     function exportMasterAe() {
-      var res = currentResolution();
-      var script = MM.buildMasterAeProjectScript({
-        compName: "WebWrapped · 60fps Mixed-Media Master (" + state.aspect + ")",
+      var res = currentResolution(), opts = {
+        compName: "WebWrapped · Promo Reel (" + state.aspect + ")",
         width: res.width,
         height: res.height,
         fps: 60,
-        grainOpacity: state.grain ? 10 : 0,
-        rgbSplitPx: state.rgbSplit ? 1.5 : 0,
-        posterizeFps: state.dualFps ? 12 : 60,
-        saveDialog: true
-      });
+        grain: state.grain ? 8 : 0,
+        dualFps: state.dualFps,
+        rgbSplit: state.rgbSplit
+      };
+      if (MF.host.kind !== "preview") {
+        MF.ui.toast("Building the 13 scenes. This can take a minute.", "ok");
+        opts.saveDialog = false;
+        MF.host.call("mfBuildAeProject", MM.masterKit(opts)).then(function (r) {
+          MF.ui.toast("Built “" + r.compName + "” with " + r.layers + " scenes." + missingFonts(r), missingFonts(r) ? "warn" : "ok");
+          if (ctx && ctx.refresh) { ctx.refresh(); }
+        }).catch(function (e) { MF.ui.toast(e.message, "bad"); });
+        return;
+      }
       MF.host.fs.saveDialog({
-        suggestedName: "webwrapped-mixed-media-60fps-" + state.aspect.replace(":", "x") + ".jsx",
-        text: script
+        suggestedName: "webwrapped-promo-reel-" + state.aspect.replace(":", "x") + ".jsx",
+        text: MM.buildMasterAeProjectScript(opts)
       }).then(function (r) {
         if (r && r.saved) {
-          MF.ui.toast("Exported 60fps Master AE Project (.jsx → .aep) with 13 beats & Optical Stack", "ok");
+          MF.ui.toast("Saved the reel. In After Effects: File › Scripts › Run Script File.", "ok");
         }
       }).catch(function (e) { MF.ui.toast(e.message, "bad"); });
     }
 
+    /* Adds beats one after another to the open comp, with the reel's words, colours and lengths. */
+    function dropBeats(beats) {
+      var sel = ctx && ctx.selection && ctx.selection(), res = (sel && sel.comp) || currentResolution(), fonts = {}, failed = [];
+      return beats.reduce(function (chain, beat) {
+        return chain.then(function () {
+          return MF.host.call("mfApplySaasPreset", MM.beatPayload(beat, reelOptions(res))).then(function (r) {
+            ((r && r.missingFonts) || []).forEach(function (n) { fonts[n] = true; });
+          }).catch(function (e) { failed.push(e.message); });
+        });
+      }, Promise.resolve()).then(function () {
+        if (failed.length === beats.length) { throw new Error(failed[0]); }
+        return { added: beats.length - failed.length, missingFonts: Object.keys(fonts) };
+      });
+    }
+
     function loadAllBeatsToSaasKit() {
-      /* Persist WebWrapped Pop brand kit & sequence all 13 beats onto preview/AE timeline */
+      /* The SaaS Kit tab opens with the reel's colours. */
       try { window.localStorage.setItem(BRAND_KEY, JSON.stringify(MM.REEL_BRAND)); } catch (e) {}
-      var chain = MF.host.kind === "preview"
+      var ready = MF.host.kind === "preview"
         ? MF.host.call("mfClearSaasLayers", {}).catch(function () {})
         : Promise.resolve();
 
-      MM.BEATS.forEach(function (beat) {
-        chain = chain.then(function () {
-          var preset = S.getPreset(beat.id);
-          if (!preset) { return; }
-          var st = S.defaultSettings(preset, MM.REEL_BRAND);
-          st.duration = beat.duration;
-          st.controls = Object.assign({}, st.controls, { headline: beat.headline, subcopy: beat.subcopy });
-          var payload = S.buildApplyPayload(preset, st, { mode: "component", startTime: beat.startTime });
-          return MF.host.call("mfApplySaasPreset", payload).catch(function () {});
-        });
-      });
-
-      chain.then(function () {
+      ready.then(function () { return dropBeats(MM.BEATS); }).then(function (r) {
         if (ctx && ctx.refresh) { ctx.refresh(); }
-        MF.ui.toast("Loaded all 13 WebWrapped mixed-media beats onto the SaaS Kit timeline", "ok");
+        MF.ui.toast("Added " + r.added + " of 13 scenes to the timeline." + missingFonts(r), missingFonts(r) || r.added < 13 ? "warn" : "ok");
         if (ctx && ctx.goto) { ctx.goto("saas", { kind: "brand", brand: MM.REEL_BRAND }); }
-      });
+      }).catch(function (e) { MF.ui.toast(e.message, "bad"); });
     }
 
     /* ---------- Top Toolbar Controls ---------- */
@@ -147,16 +165,16 @@
       return btn;
     }
 
-    var bDualFps = makeToggle("12fps Cutouts", function () { return state.dualFps; }, function (v) { state.dualFps = v; }, "Apply Posterize Time (12fps) strictly to ransom cutouts, brush wipes & stickers over 60fps UI");
-    var bGrain = makeToggle("35mm Grain", function () { return state.grain; }, function (v) { state.grain = v; }, "Top adjustment layer: 10% 35mm fine film grain");
-    var bRgb = makeToggle("RGB Split", function () { return state.rgbSplit; }, function (v) { state.rgbSplit = v; }, "1.5px horizontal RGB chromatic split on hard beat impacts");
+    var bDualFps = makeToggle("12fps Cutouts", function () { return state.dualFps; }, function (v) { state.dualFps = v; }, "Cutouts, brush wipes and stickers move at 12 frames a second; everything else stays smooth");
+    var bGrain = makeToggle("35mm Grain", function () { return state.grain; }, function (v) { state.grain = v; }, "8% film grain over the whole reel, on one adjustment layer");
+    var bRgb = makeToggle("RGB Split", function () { return state.rgbSplit; }, function (v) { state.rgbSplit = v; }, "Red and blue edges that snap together on the hard hits");
     var bBeatSfx = makeToggle("Beat SFX", function () { return state.sfx; }, function (v) { state.sfx = v; }, "Play synthesized beat transition sound cues on cut");
 
     var bExportMaster = el("button", {
       type: "button",
       class: "btn primary saas-btn-sm",
       onclick: exportMasterAe
-    }, ["Export 60fps AE Master (.jsx → .aep)"]);
+    }, [MF.host.kind === "preview" ? "Export AE Project (.jsx)" : "Build Reel in After Effects"]);
 
     var bLoadAll = el("button", {
       type: "button",
@@ -178,10 +196,10 @@
     var bCopyCompSpec = el("button", {
       type: "button",
       class: "btn saas-btn-sm",
-      title: "Copy the layered After Effects Master Comp folder & adjustment layer hierarchy",
+      title: "Copy how the After Effects project is laid out, scene by scene",
       onclick: function () {
         copyText(MM.exportCompStructureGuide()).then(function () {
-          MF.ui.toast("Copied layered After Effects Comp Structure guide", "ok");
+          MF.ui.toast("Copied the layout of the After Effects project", "ok");
         });
       }
     }, ["Copy AE Structure"]);
@@ -350,14 +368,9 @@
           type: "button",
           class: "btn saas-btn-sm",
           onclick: function () {
-            var preset = S.getPreset(b.id);
-            if (!preset) { return; }
-            var st = S.defaultSettings(preset, MM.REEL_BRAND);
-            st.duration = b.duration;
-            var payload = S.buildApplyPayload(preset, st, { mode: "component", startTime: b.startTime });
-            MF.host.call("mfApplySaasPreset", payload).then(function () {
+            dropBeats([b]).then(function (r) {
               if (ctx && ctx.refresh) { ctx.refresh(); }
-              MF.ui.toast("Dropped Beat " + b.num + " onto SaaS Kit timeline", "ok");
+              MF.ui.toast("Added beat " + b.num + " at " + formatTc60(b.startTime) + "." + missingFonts(r), missingFonts(r) ? "warn" : "ok");
             }).catch(function (e) { MF.ui.toast(e.message, "bad"); });
           }
         }, ["+ Drop Beat"])
@@ -457,7 +470,7 @@
           { headline: hit.beat.headline, subcopy: hit.beat.subcopy, posterizeFps: 12 },
           {
             disableDualFps: !state.dualFps,
-            grainAmount: state.grain ? 0.9 : 0,
+            grainAmount: state.grain ? 0.8 : 0,
             rgbSplit: state.rgbSplit ? 1.0 : 0
           }
         );
