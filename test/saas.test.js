@@ -141,86 +141,20 @@ test("buildApplyPayload compiles component and modifier tracks with synced brand
   assert.ok(modPayload.tracks.some((t) => t.prop === "blur" && t.from === 12 && t.to === 0));
 });
 
-test("aeExport generates valid strict-ES3 ExtendScript (.jsx -> .aep) with CONTROLS Null, sourceRectAtTime, Responsive Time, 3D Camera & reduceProject", () => {
-  const brand = saas.BRAND_THEMES.find((b) => b.id === "linear-obsidian");
-  const p1 = saas.getPreset("ui-browser-pop");
-  const p2 = saas.getPreset("micro-badge-pill");
-  const p3 = saas.getPreset("data-csv-bar-race");
-  const s1 = saas.defaultSettings(p1, brand); s1.dofEnabled = true; s1.cursorTrack = true; s1.autoFloat = true;
-  const s2 = saas.defaultSettings(p2, brand); s2.autoResize = true;
-  const s3 = saas.defaultSettings(p3, brand); s3.csvData = "Jan, 40\nFeb, 85\nMar, 130";
-  const items = [
-    saas.buildApplyPayload(p1, s1, { mode: "component", startTime: 0 }),
-    saas.buildApplyPayload(p2, s2, { mode: "component", startTime: 0.6 }),
-    saas.buildApplyPayload(p3, s3, { mode: "component", startTime: 1.4 })
-  ];
-  const script = aeExport.generateAeProjectScript({
-    compName: "Linear Launch Trailer",
-    width: 1920,
-    height: 1080,
-    fps: 60,
-    duration: 12,
-    brand: brand,
-    reduceProject: true,
-    saveAepDialog: true,
-    items: items
-  });
-
-  /* Must parse as strict ES3 so After Effects ExtendScript accepts it cleanly */
+/* What the exported script builds is tested in parts-host.test.js, in the After Effects simulator. */
+test("payloads carry the switches the host needs, and the script says how to run it", () => {
+  const alphaBrand = saas.BRAND_THEMES.find((b) => b.id === "crystal-alpha"), tr = saas.getPreset("tr-glass-wipe");
+  const st = Object.assign(saas.defaultSettings(tr, alphaBrand), { transparentBg: true, surfaceOpacity: 0.45, blendMode: "screen" });
+  const item = saas.buildApplyPayload(tr, st, { mode: "component", startTime: 0 });
+  assert.equal(item.transparentBg, true);
+  assert.equal(item.surfaceOpacity, 0.45);
+  assert.equal(item.blendMode, "screen");
+  const script = aeExport.generateAeProjectScript({ compName: "Crystal Alpha Overlay", width: 1920, height: 1080, fps: 60, duration: 8, brand: alphaBrand, transparentBg: true, reduceProject: true, items: [item] });
   assert.doesNotThrow(() => acorn.parse(script, { ecmaVersion: 3 }));
-  assert.ok(script.includes("_SaaS_Kit_Assets"));
-  assert.ok(script.includes('"CONTROLS"'));
-  assert.ok(script.includes("Theme Mode"));
-  assert.ok(script.includes("sourceRectAtTime"));
-  assert.ok(script.includes("in_start"));
-  assert.ok(script.includes("MF · 3D Camera"));
-  assert.ok(script.includes("MF · Cursor Target"));
-  assert.ok(script.includes("DATA · "));
-  assert.ok(script.includes("app.project.reduceProject"));
-  assert.ok(script.includes("app.project.saveWithDialog()"));
-  assert.ok(script.includes("KeyframeEase"));
-  assert.ok(script.includes("MF · Browser Frame Pop-In"));
-});
-
-test("aeExport supports Transparent Alpha mode, Surface Opacity & Glass Blur controls, Blend Mode, and SFX Cue guide layers (strict ES3)", () => {
-  const alphaBrand = saas.BRAND_THEMES.find((b) => b.id === "crystal-alpha");
-  const tr = saas.getPreset("tr-glass-wipe");
-  const sfx = saas.getPreset("sfx-glass-whoosh");
-  const sTr = saas.defaultSettings(tr, alphaBrand);
-  sTr.transparentBg = true;
-  sTr.surfaceOpacity = 0.45;
-  sTr.glassBlurPx = 22;
-  sTr.blendMode = "screen";
-  const sSfx = saas.defaultSettings(sfx, alphaBrand);
-  sSfx.transparentBg = true;
-
-  const items = [
-    saas.buildApplyPayload(tr, sTr, { mode: "component", startTime: 0 }),
-    saas.buildApplyPayload(sfx, sSfx, { mode: "component", startTime: 0.4 })
-  ];
-  assert.equal(items[0].transparentBg, true);
-  assert.equal(items[0].surfaceOpacity, 0.45);
-  assert.equal(items[0].glassBlurPx, 22);
-  assert.equal(items[0].blendMode, "screen");
-
-  const script = aeExport.generateAeProjectScript({
-    compName: "Crystal Alpha Overlay",
-    width: 1920,
-    height: 1080,
-    fps: 60,
-    duration: 8,
-    brand: alphaBrand,
-    transparentBg: true,
-    items: items
-  });
-
-  assert.doesNotThrow(() => acorn.parse(script, { ecmaVersion: 3 }));
-  assert.ok(script.includes("Surface Opacity (%)"));
-  assert.ok(script.includes("Glass Blur (px)"));
-  assert.ok(script.includes("bgLayer.guideLayer = true;"));
-  assert.ok(script.includes("bgLayer.enabled = false;"));
-  assert.ok(script.includes("BlendingMode.SCREEN"));
-  assert.ok(script.includes("MF_SFX_CUE:"));
+  assert.match(script, /File > Scripts > Run Script File/);
+  const kit = JSON.parse(script.slice(script.indexOf("var kit = ") + 10, script.indexOf(";\n\nvar made;")));
+  assert.deepEqual([kit.fps, kit.transparentBg, kit.reduceProject, kit.items[0].blendMode], [60, true, true, "screen"]);
+  assert.ok(kit.items[0].build.layers.length > 1);
 });
 
 test("core/presets accepts saved kind: saas entries for library export/import", () => {

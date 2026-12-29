@@ -51,6 +51,9 @@ const gen = require("./gen-aehost.js");
 if (gen.lf(read("host/aehost.js")) !== gen.generate()) {
   fail("host/aehost.js is out of date with host/hostscript.jsx: run npm run gen:uxp");
 }
+if (gen.lf(read("core/project-jsx.js")) !== require("./gen-project-jsx.js").generate()) {
+  fail("core/project-jsx.js is out of date with host/hostscript.jsx: run npm run gen:jsx");
+}
 
 /* ---------- Copy ---------- */
 const OUT = path.join(ROOT, "dist", "MotionForge-" + VERSION);

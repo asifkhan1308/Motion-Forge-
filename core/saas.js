@@ -150,8 +150,8 @@
       delay: 0,
       holdTime: 0.6,
       speedDirection: "in",       /* "in" | "out" | "in-out" */
-      loopMode: preset.loopDefault ? "loop" : "none", /* "none" | "loop" | "ping-pong" */
-      loop: !!preset.loopDefault,
+      loopMode: "none",           /* "none" | "loop" | "ping-pong"; presets with loopDefault repeat inside their own contents */
+      loop: false,
       responsiveTime: true,       /* Marker-driven Protected Regions */
       /* Motion & Physics */
       easingProfile: preset.easingProfile || "smooth-ease",
@@ -508,6 +508,19 @@
   }
 
   /*
+   * How far into its template a layer is, a number of seconds after it began:
+   * a loop plays, holds and starts over; ping-pong plays there and back with
+   * half the hold at each end. The host writes the same as an expression.
+   */
+  function playTime(seconds, dur, loopMode, holdTime) {
+    var t = Math.max(0, seconds), hold = Math.max(0.2, Number(holdTime) || 0.6);
+    if (loopMode === "loop") { return t % (dur + hold); }
+    if (loopMode !== "ping-pong") { return t; }
+    t = t % (dur * 2 + hold);
+    return t > dur + hold / 2 ? dur * 2 + hold - t : t;
+  }
+
+  /*
    * Where mfAutoSequenceSaas puts each layer, worked out the same way for the
    * preview. items: [{ role, startTime, duration, mid, fit, settings }] in list
    * order. Returns { starts, ends (null: untouched), duration }.
@@ -570,7 +583,8 @@
     var subtext = ctrl.toastSub || ctrl.kpiTrend || ctrl.statusLabel || ctrl.wordsList || ctrl.subtext || "";
 
     var cont = contentsOf(preset);
-    var build = mode !== "modifier" && cont && !cont.isSample ? buildContents(preset, settings, dropOpts.comp) : null;
+    /* A modifier placed as a layer of its own comes with the sample its preview shows. */
+    var build = mode !== "modifier" && cont ? buildContents(preset, settings, dropOpts.comp) : null;
     /* px: comp pixels per HD pixel, for moves; fit: what is left to scale the layer by once the contents are built. */
     var px = !build ? 1 : (build.full ? build.sc : fitScale(build.w / build.sc, build.h / build.sc, dropOpts.comp));
     var fit = !build || build.full ? 1 : Math.round(px / build.sc * 1e4) / 1e4;
@@ -810,7 +824,7 @@
     validatePreset: validatePreset,
     buildApplyPayload: buildApplyPayload,
     buildContents: buildContents,
-    contentsOf: contentsOf,
+    contentsOf: contentsOf, playTime: playTime,
     roleOf: roleOf,
     planSequence: planSequence,
     effectiveDuration: effectiveDuration,

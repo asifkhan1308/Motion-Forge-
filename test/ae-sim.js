@@ -61,6 +61,8 @@
 
   const SPEC = {
     "ADBE Marker": { vt: VT.MARKER, def: null },
+    "ADBE Time Remapping": { vt: VT.OneD, def: 0 },
+    "ADBE Camera Options Group": named({ "ADBE Camera Zoom": one(2666.67, 1), "ADBE Camera Depth of Field": one(0, 0, 1), "ADBE Camera Focus Distance": one(2666.67, 0), "ADBE Camera Aperture": one(25.3, 0), "ADBE Camera Blur Level": one(100, 0) }),
     "ADBE Transform Group": named({
       "ADBE Anchor Point": at3(), "ADBE Position": at3(), "ADBE Scale": three(100), "ADBE Orientation": at3(),
       "ADBE Rotate X": one(0), "ADBE Rotate Y": one(0), "ADBE Rotate Z": one(0), "ADBE Opacity": one(100, 0, 100)
@@ -132,7 +134,7 @@
     this.speed = speed; this.influence = influence;
   }
   function Shape() { this.vertices = []; this.inTangents = []; this.outTangents = []; this.closed = true; }
-  function MarkerValue(comment) { this.comment = String(comment); this.chapter = ""; this.url = ""; this.duration = 0; this.label = 0; }
+  function MarkerValue(comment) { this.comment = String(comment); this.chapter = ""; this.url = ""; this.duration = 0; this.label = 0; this.protectedRegion = false; }
 
   const DOC = ["text", "font", "fontSize", "fillColor", "applyFill", "strokeColor", "applyStroke", "strokeWidth", "tracking", "leading", "autoLeading", "justification", "allCaps", "baselineShift"];
   function textDocument(from) {
@@ -145,7 +147,7 @@
     const rule = {
       text: (v) => String(v), font: (v) => String(v),
       fontSize: (v) => { if (!isNum(v) || v < 0.1 || v > 1296) { throw new Error("fontSize " + v + " is out of range 0.1 to 1296"); } return v; },
-      fillColor: (v) => { if (!v || v.length !== 3 || !v.every((n) => isNum(n) && n >= 0 && n <= 1)) { throw new Error("fillColor needs three values from 0 to 1"); } d.applyFill = true; return v.slice(); },
+      fillColor: (v) => { if (!v || v.length !== 3 || !Array.from(v).every((n) => isNum(n) && n >= 0 && n <= 1)) { throw new Error("fillColor needs three values from 0 to 1"); } d.applyFill = true; return Array.from(v); },
       justification: (v) => { if (!Object.values(PJ).includes(v)) { throw new Error("justification " + v); } return v; },
       tracking: (v) => { if (!isNum(v)) { throw new Error("tracking " + v); } return v; },
       leading: (v) => { if (!isNum(v) || v < 0) { throw new Error("leading " + v); } d.autoLeading = false; return v; }
@@ -166,14 +168,16 @@
       if (!(v instanceof Shape)) { throw new Error(who + " needs a Shape"); }
       const n = v.vertices.length;
       if (!n) { throw new Error(who + ": a Shape without vertices"); }
-      [v.vertices, v.inTangents, v.outTangents].forEach((l, i) => {
+      /* Arrays of the script are copied into ours: ExtendScript's have no map or every. */
+      const [vs, ins, outs] = [v.vertices, v.inTangents, v.outTangents].map((l) => Array.from(l, (p) => Array.from(p)));
+      [vs, ins, outs].forEach((l, i) => {
         if (i && !l.length) { return; }
         if (l.length !== n || !l.every((p) => p.length === 2 && p.every(isNum))) { throw new Error(who + ": vertices and tangents do not match"); }
       });
-      const c = new Shape();
-      c.vertices = v.vertices.map((p) => p.slice()); c.closed = !!v.closed;
-      c.inTangents = v.inTangents.length ? v.inTangents.map((p) => p.slice()) : c.vertices.map(() => [0, 0]);
-      c.outTangents = v.outTangents.length ? v.outTangents.map((p) => p.slice()) : c.vertices.map(() => [0, 0]);
+      const c = new Shape(), none = () => vs.map(() => [0, 0]);
+      c.vertices = vs; c.closed = !!v.closed;
+      c.inTangents = ins.length ? ins : none();
+      c.outTangents = outs.length ? outs : none();
       return c;
     }
     if (s.vt === VT.MARKER) { if (!(v instanceof MarkerValue)) { throw new Error("A marker needs a MarkerValue"); } return v; }
@@ -344,7 +348,7 @@
         const k = key(i);
         if (!spatial(vt)) { throw new Error(node.match + " has no spatial tangents"); }
         [a, b || a].forEach((l) => { if (!l || l.length !== dims || !Array.prototype.every.call(l, isNum)) { throw new Error(node.match + " needs tangents of " + dims + " values"); } });
-        k.ti = a.slice(); k.to = (b || a).slice(); k.auto = false;
+        k.ti = Array.from(a); k.to = Array.from(b || a); k.auto = false;
       }
     }));
   }
@@ -483,7 +487,8 @@
       add("ADBE Marker");
       if (kind === "text") { add("ADBE Text Properties"); }
       if (kind === "shape") { add("ADBE Root Vectors Group"); }
-      add("ADBE Mask Parade"); add("ADBE Effect Parade"); add("ADBE Transform Group");
+      if (kind === "camera") { add("ADBE Camera Options Group"); } else { add("ADBE Mask Parade"); add("ADBE Effect Parade"); }
+      add("ADBE Transform Group");
       L.find = (...ms) => { let list = L.tree, n = null; for (const m of ms) { n = list.find((k) => k.match === m); if (!n) { return null; } list = n.kids; } return n; };
       L.find("ADBE Transform Group", "ADBE Position").value = [comp.width / 2, comp.height / 2, 0];
       if (source) { L.find("ADBE Transform Group", "ADBE Anchor Point").value = [source.width / 2, source.height / 2, 0]; L.outP = Math.min(comp.duration, source.duration == null ? comp.duration : source.duration); }
@@ -519,8 +524,17 @@
           L.start = v; L.inP += d; L.outP += d;
           each((n) => { if (n.keys) { n.keys.forEach((k) => { k.t += d; }); } });
         },
-        get inPoint() { return ok().inP; }, set inPoint(v) { ok(); if (!isNum(v)) { throw new Error("inPoint " + v); } L.inP = L.source && L.source.duration != null ? Math.max(L.start, v) : v; },
-        get outPoint() { return ok().outP; }, set outPoint(v) { ok(); if (!isNum(v)) { throw new Error("outPoint " + v); } L.outP = L.source && L.source.duration != null ? Math.min(L.start + L.source.duration, v) : v; },
+        get inPoint() { return ok().inP; }, set inPoint(v) { ok(); if (!isNum(v)) { throw new Error("inPoint " + v); } L.inP = L.source && L.source.duration != null && !L.remap ? Math.max(L.start, v) : v; },
+        get outPoint() { return ok().outP; }, set outPoint(v) { ok(); if (!isNum(v)) { throw new Error("outPoint " + v); } L.outP = L.source && L.source.duration != null && !L.remap ? Math.min(L.start + L.source.duration, v) : v; },
+        get canSetTimeRemapEnabled() { ok(); return !!(L.source && L.source.kind === "comp"); },
+        get timeRemapEnabled() { return !!ok().remap; },
+        set timeRemapEnabled(v) {
+          ok();
+          if (!(L.source && L.source.kind === "comp")) { throw new Error("This layer's time can not be remapped"); }
+          if (!!v === !!L.remap) { return; }
+          if (v) { L.remap = makeNode("ADBE Time Remapping", SPEC["ADBE Time Remapping"], null, L); L.tree.unshift(L.remap); ref(L.remap).setValueAtTime(L.start, 0); ref(L.remap).setValueAtTime(L.start + L.source.duration, L.source.duration); }
+          else { L.tree.splice(L.tree.indexOf(L.remap), 1); L.remap = null; L.outP = Math.min(L.outP, L.start + L.source.duration); }
+        },
         get selected() { return ok().comp.selected.includes(L); },
         set selected(v) { ok(); L.comp.selected = L.comp.selected.filter((x) => x !== L); if (v) { L.comp.selected.push(L); } else { each((n) => { n.selected = false; (n.keys || []).forEach((k) => { k.selected = false; }); }); } },
         get selectedProperties() { ok(); return picked(L); },
@@ -559,6 +573,7 @@
         return c;
       };
       D.tree = L.tree.map((n) => cloneNode(n, null));
+      D.remap = L.remap ? D.tree[L.tree.indexOf(L.remap)] : null;
       return D;
     }
 
@@ -643,7 +658,7 @@
         get numLayers() { return C.list.length; },
         get selectedLayers() { return C.selected.filter((L) => L.comp === C).map((L) => L.api); },
         get selectedProperties() { return C.selected.reduce((out, L) => (L.comp === C ? out.concat(picked(L)) : out), []); },
-        get usedIn() { return usedIn(C); },
+        get usedIn() { return usedIn(C); }, get markerProperty() { return ref(C.marks); },
         layer(k) { const L = typeof k === "number" ? C.list[k - 1] : C.list.find((x) => x.name === k); if (!L) { throw new Error("Layer " + k + " does not exist"); } return L.api; },
         openInViewer() { project.active = C; return {}; },
         duplicate() {
@@ -653,6 +668,7 @@
           return D.api;
         }
       }));
+      C.marks = makeNode("ADBE Marker", SPEC["ADBE Marker"], null, { comp: C, name: C.name });
       return track(C, api);
     }
 
@@ -683,7 +699,7 @@
       comp: (name) => project.items.find((i) => i.kind === "comp" && i.name === name),
       globals: {
         app: guard(app, "Application"), CompItem, FolderItem, FootageItem, AVLayer, TextLayer, ShapeLayer, CameraLayer, LightLayer, SolidSource, ImportOptions, ImportAsType: { PROJECT: 1, COMP: 2, FOOTAGE: 3 }, File,
-        KeyframeEase, Shape, MarkerValue, MaskMode: MM, ParagraphJustification: PJ, PropertyType: PT, PropertyValueType: VT, KeyframeInterpolationType: KIT, BlendingMode: { NORMAL: 5212, SCREEN: 5220, ADD: 5216 }
+        KeyframeEase, Shape, MarkerValue, MaskMode: MM, ParagraphJustification: PJ, PropertyType: PT, PropertyValueType: VT, KeyframeInterpolationType: KIT, BlendingMode: { NORMAL: 5212, SCREEN: 5220, ADD: 5216, LIGHTEN: 5221, OVERLAY: 5228 }
       }
     };
   }

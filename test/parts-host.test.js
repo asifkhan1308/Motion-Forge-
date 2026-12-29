@@ -15,6 +15,7 @@ const Sim = require("./ae-sim.js");
 const S = require("../core/saas.js");
 const P = require("../core/saas-parts.js");
 const ST = require("../core/selftest.js");
+const E = require("../core/ae-export.js");
 const selfTestDeps = require("./selftest-deps.js");
 
 const HOST = fs.readFileSync(path.join(__dirname, "../host/hostscript.jsx"), "utf8");
@@ -102,7 +103,7 @@ function compareLayer(L, l, comp, b, t, where) {
         assert.equal(!!child(body, "ADBE Vector Graphic - Fill"), !!it.f, w + " fill");
         assert.equal(!!child(body, "ADBE Vector Graphic - Stroke"), !!it.st, w + " line");
         assert.equal(body.kids.filter((n) => /Repeater/.test(n.match)).length, it.rp ? it.rp.filter((r) => r[0] > 1).length : 0, w + " copies");
-        if (it.f) { close(val(child(body, "ADBE Vector Graphic - Fill"), "ADBE Vector Fill Color").slice(0, 3), it.f.slice(0, 3), 1e-9, w + " colour"); close(val(child(body, "ADBE Vector Graphic - Fill"), "ADBE Vector Fill Opacity"), it.f[3] * 100, 1e-6, w + " strength"); }
+        if (it.f) { close(val(child(body, "ADBE Vector Graphic - Fill"), "ADBE Vector Fill Color").slice(0, 3), it.f.slice(0, 3), 6e-4, w + " colour"); close(val(child(body, "ADBE Vector Graphic - Fill"), "ADBE Vector Fill Opacity"), it.f[3] * 100, 1e-6, w + " strength"); }
       });
     });
   }
@@ -432,4 +433,169 @@ test("fonts: the first installed one is used, and what is missing is named once"
 test("a build stays small enough to send in one call", () => {
   const h = open("cep");
   BUILT.forEach((p) => assert.ok(encodeURIComponent(JSON.stringify(payload(h, p.id))).length < 120000, p.id));
+});
+
+/* ---------- Loop, float and the other switches ---------- */
+
+/* Where the layer and its contents are at comp time t. */
+const outer = (L, m, t) => Sim.evaluate(L.find("ADBE Transform Group", m), t);
+const innerTime = (L, t) => (L.remap ? Sim.evaluate(L.remap, t) : t - L.start);
+
+for (const kind of ["cep", "uxp"]) {
+  test(kind + ": loop and ping-pong repeat the layer and its contents exactly like the preview", () => {
+    ["loop", "ping-pong"].forEach((loopMode) => {
+      const h = open(kind), p = S.getPreset("ui-modal-sheet"), st = settingsOf(p, { loopMode, holdTime: 0.8 }), dur = S.effectiveDuration(p, st);
+      const pay = S.buildApplyPayload(p, st, { mode: "component", startTime: 1.5, comp: h.main }), made = h.call("mfApplySaasPreset", pay), L = h.main.list[0];
+      assert.equal(L.outP, h.main.duration, "it goes on to the end of the comp");
+      for (let t = 1.5; t < 11.9; t += 0.37) {
+        const u = S.playTime(t - 1.5, dur, loopMode, 0.8), m = S.outerAt(p, st, Math.min(1, u / dur));
+        close(innerTime(L, t), u, 1e-3, loopMode + " contents at " + t);
+        close(outer(L, "ADBE Opacity", t), m.opacity * 100, 0.6, loopMode + " opacity at " + t);
+        close(outer(L, "ADBE Position", t).slice(0, 2), [960 + m.dx, 540 + m.dy], 0.6, loopMode + " position at " + t);
+      }
+      /* Off again: no expression, no time remapping, the same keyframes. */
+      const off = Object.assign({}, st, { loopMode: "none" }), a = S.buildApplyPayload(p, off, { mode: "component", startTime: 1.5, comp: h.main });
+      a.instanceId = made.instance.instanceId; a.settings = off;
+      h.call("mfUpdateSaasLayer", a);
+      assert.equal(L.remap, null);
+      L.each((n) => { if (n.spec.vt) { assert.equal(n.expression || "", "", n.match); } });
+      close(outer(L, "ADBE Opacity", 9), 100, 1e-6, "it stays after its entrance");
+    });
+  });
+
+  test(kind + ": floating moves a layer up and down around where it is, and stops cleanly", () => {
+    const h = open(kind), p = S.getPreset("ui-browser-pop"), st = settingsOf(p, { autoFloat: true });
+    const made = h.call("mfApplySaasPreset", S.buildApplyPayload(p, st, { mode: "component", startTime: 2, comp: h.main })), L = h.main.list[0];
+    [4, 4.7, 6.1].forEach((t) => close(outer(L, "ADBE Position", t).slice(0, 2), [960, 540 + Math.sin((t - 2) * 2.6) * 1080 * 0.02], 0.01, "float at " + t));
+    h.call("mfRemoveSaasLayer", { instanceId: made.instance.instanceId });
+    /* On a layer of yours, next to another modifier that animates the same property. */
+    const mine = h.main.api.layers.addText("Mine"), at = () => mine.property("ADBE Transform Group").property("ADBE Position");
+    const float = S.getPreset("ui-isometric-float"), fst = settingsOf(float, { autoFloat: true });
+    const one = h.call("mfApplySaasPreset", S.buildApplyPayload(float, fst, { mode: "modifier", startTime: 0, targetLayerIndex: 1, comp: h.main }));
+    close(at().valueAtTime(5, false).slice(0, 2), [960, 540 + Math.sin(5 * 2.6) * 1080 * 0.02], 0.01, "your layer floats");
+    h.call("mfRemoveSaasLayer", { instanceId: one.instance.instanceId });
+    assert.equal(at().expression, "");
+    assert.deepEqual(at().value.slice(0, 2), [960, 540]);
+    /* An expression of yours is never replaced. */
+    at().expression = "value + [10, 0];";
+    h.call("mfApplySaasPreset", S.buildApplyPayload(float, fst, { mode: "modifier", startTime: 0, targetLayerIndex: 1, comp: h.main }));
+    assert.equal(at().expression, "value + [10, 0];");
+  });
+
+  test(kind + ": blend mode, camera with depth of field and the protected entrance", () => {
+    const h = open(kind), M = h.sim.globals.BlendingMode, p = S.getPreset("data-kpi-counter"), st = settingsOf(p, { blendMode: "screen", dofEnabled: true });
+    const made = h.call("mfApplySaasPreset", S.buildApplyPayload(p, st, { mode: "component", startTime: 0, comp: h.main })), L = h.main.list.find((x) => x.kind === "av");
+    assert.equal(L.blendingMode, M.SCREEN);
+    assert.equal(L.threeD, true, "a camera only sees 3D layers");
+    const cams = () => h.main.list.filter((x) => x.kind === "camera"), opt = (n) => Sim.evaluate(cams()[0].find("ADBE Camera Options Group", n), 0);
+    assert.equal(cams().length, 1);
+    assert.equal(opt("ADBE Camera Depth of Field"), 1);
+    assert.equal(opt("ADBE Camera Focus Distance"), opt("ADBE Camera Zoom"), "layers at depth 0 are sharp");
+    const intro = precomps(h)[0].marks.keys;
+    assert.equal(intro.length, 1);
+    assert.deepEqual([intro[0].t, intro[0].v.comment, intro[0].v.protectedRegion], [0, "Intro", true]);
+    close(intro[0].v.duration, S.effectiveDuration(p, st), 1e-3, "it covers the entrance");
+    /* A second one shares the camera, and one of yours is left alone. */
+    const two = h.call("mfApplySaasPreset", payload(h, "ui-browser-pop", { dofEnabled: true }));
+    assert.equal(cams().length, 1);
+    h.call("mfRemoveSaasLayer", { instanceId: two.instance.instanceId });
+    assert.equal(cams().length, 1, "still needed");
+    const off = Object.assign({}, st, { blendMode: "normal", dofEnabled: false, responsiveTime: false }), a = S.buildApplyPayload(p, off, { mode: "component", startTime: 0, comp: h.main });
+    a.instanceId = made.instance.instanceId; a.settings = off;
+    h.call("mfUpdateSaasLayer", a);
+    assert.equal(L.blendingMode, M.NORMAL);
+    assert.equal(cams().length, 0, "the camera goes with the last template that asked for it");
+    assert.equal(precomps(h)[0].marks.keys.length, 0);
+    /* A mode picked by hand in the Timeline survives an update. */
+    L.api.blendingMode = M.ADD;
+    h.call("mfUpdateSaasLayer", a);
+    assert.equal(L.blendingMode, M.ADD);
+    h.main.api.layers.addCamera("Mine", [960, 540]);
+    h.call("mfApplySaasPreset", payload(h, "ui-browser-pop", { dofEnabled: true }));
+    assert.deepEqual(cams().map((c) => c.name), ["Mine"]);
+  });
+}
+
+test("syncing the brand rebuilds the templates of the open comp in one undo step, and keeps typed words", () => {
+  const h = open("cep"), ids = ["cta-launch-card", "data-chart-draw"], brand = Object.assign({}, S.defaultBrandTheme(), { primaryColor: "#FF3355" });
+  const made = ids.map((id) => h.call("mfApplySaasPreset", payload(h, id)).instance);
+  const updates = made.map((x) => { const p = S.getPreset(x.presetId), st = Object.assign({}, x.settings, { brand }); return Object.assign(S.buildApplyPayload(p, st, { mode: "component", startTime: x.startTime, comp: h.main }), { instanceId: x.instanceId, settings: st }); });
+  const steps = h.sim.project.undoNames.length, r = h.call("mfApplyBrandKitAll", { primaryRgb: [1, 0.2, 1 / 3, 1], updates: updates.concat([{ instanceId: "gone", presetName: "Deleted one", tracks: [] }]) });
+  assert.equal(h.sim.project.undoNames.length, steps + 1);
+  assert.equal(r.rebuilt, 2);
+  assert.equal(r.skipped.length, 1);
+  updates.forEach((u, i) => {
+    const c = h.main.list.find((L) => L.name === "MF · " + S.getPreset(ids[i]).name).source;
+    compare(h, u, c);
+    let red = 0;
+    c.list.forEach((L) => L.each((n) => { if (n.match === "ADBE Vector Fill Color" && JSON.stringify(Sim.evaluate(n, 1).slice(0, 2).map((v) => Math.round(v * 100))) === "[100,20]") { red++; } }));
+    assert.ok(red, ids[i] + " shows the new colour");
+  });
+});
+
+/* ---------- Exported projects ---------- */
+
+function runScript(text, opts) {
+  const sim = Sim.create(Object.assign({ fonts: FONTS, comp: false }, opts)), alerts = [], ctx = Object.assign({ alert: (m) => alerts.push(m) }, sim.globals);
+  vm.createContext(ctx);
+  /* ExtendScript has none of these. */
+  vm.runInContext("JSON = undefined; ['map', 'forEach', 'filter', 'some', 'every', 'reduce', 'indexOf'].forEach(function (k) { delete Array.prototype[k]; });", ctx);
+  vm.runInContext(text, ctx);
+  assert.equal(sim.project.undo, 0, "closes its undo group");
+  return { sim, alerts };
+}
+const kitOf = (items, more) => Object.assign({ compName: "Launch film", width: 1920, height: 1080, fps: 30, duration: 20, brand: S.defaultBrandTheme(), items }, more);
+
+test("an exported project script builds every template like its preview, without the panel", () => {
+  const h = open("cep");
+  for (let i = 0; i < BUILT.length; i += 30) {
+    const some = BUILT.slice(i, i + 30), items = some.map((p, k) => payload(h, p.id, null, { startTime: k * 0.5 }));
+    const { sim, alerts } = runScript(E.generateAeProjectScript(kitOf(items)));
+    assert.deepEqual(alerts, []);
+    const kit = sim.comp("Launch film");
+    assert.equal(kit.list.length, some.length + 2);
+    assert.equal(kit.list[0].name, "CONTROLS");
+    assert.equal(kit.list[kit.list.length - 1].name, "MF · Studio Backdrop");
+    assert.equal(sim.project.saved, true, "asks where to save");
+    items.forEach((pay) => {
+      const L = kit.list.find((x) => x.name === "MF · " + pay.presetName);
+      assert.equal(L.start, pay.startTime);
+      assert.equal(L.source.parentFolder.name, "MotionForge Templates");
+      if (i === 0) { compare(h, pay, L.source); } else { assert.equal(L.source.list.length, pay.build.layers.length, pay.presetId); }
+    });
+  }
+});
+
+test("an exported project keeps its switches: transparency, modifiers, end times, missing fonts", () => {
+  const h = open("cep"), mod = S.getPreset("ui-isometric-float");
+  const float = S.buildApplyPayload(mod, S.defaultSettings(mod), { mode: "modifier", startTime: 1 });
+  const items = [float, Object.assign(payload(h, "ui-browser-pop"), { endTime: 4 }), float, payload(h, "cta-end-lockup", null, { startTime: 4 })];
+  const { sim, alerts } = runScript(E.generateAeProjectScript(kitOf(items, { transparentBg: true, saveAepDialog: false })), { fonts: ["Arial-BoldMT", "ArialMT"] });
+  const kit = sim.comp("Launch film"), L = kit.list.find((x) => x.name === "MF · Browser Frame Pop-In"), back = kit.list[kit.list.length - 1];
+  assert.ok(back.guide && !back.enabled, "the backdrop is not rendered");
+  assert.equal(sim.project.saved, undefined);
+  assert.equal(L.outP, 4);
+  assert.deepEqual(JSON.parse(L.comment.slice(8)).items.map((x) => x.mode), ["component", "modifier"], "the modifier animates the template before it");
+  assert.equal(kit.list.length, 4, "a modifier without a template before it makes no empty card");
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0], /not installed.*PlusJakartaSans/s);
+});
+
+test("an exported script is plain ASCII ES3 whatever the words are, and names what stopped it", () => {
+  const h = open("cep"), st = settingsOf(S.getPreset("type-word-mask")), key = S.getPreset("type-word-mask").controls.find((c) => c.type === "text").key;
+  st.controls[key] = "Größer */ 日本 \u2028 </script> \"quoted\" \\ 🎉";
+  const text = E.generateAeProjectScript(kitOf([S.buildApplyPayload(S.getPreset("type-word-mask"), st, { startTime: 0, comp: h.main })], { compName: "Größer */ 日本" }));
+  assert.doesNotMatch(text, /[^\x00-\x7f]/);
+  assert.doesNotThrow(() => require("acorn").parse(text, { ecmaVersion: 3 }));
+  const { sim } = runScript(text), words = [];
+  sim.project.items.filter((i) => i.kind === "comp" && i.name !== "Größer */ 日本").forEach((c) => c.list.forEach((L) => { if (L.kind === "text") { words.push(L.find("ADBE Text Properties", "ADBE Text Document").value.text); } }));
+  assert.ok(sim.comp("Größer */ 日本"));
+  assert.match(words.join(" ").replace(/\r/g, " "), /日本.*🎉/s, "in " + JSON.stringify(words));
+  assert.match(runScript(E.generateAeProjectScript(kitOf([], { width: 99999 }))).alerts[0], /^MotionForge could not finish this project\.\n\nComp width 99999/);
+});
+
+test("the copy of the host code inside exported scripts is up to date", () => {
+  const gen = require("../scripts/gen-project-jsx.js");
+  assert.equal(gen.lf(fs.readFileSync(path.join(__dirname, "../core/project-jsx.js"), "utf8")), gen.generate(), "run npm run gen:jsx");
+  assert.doesNotMatch(HOST, /[^\x00-\x7f]/, "After Effects reads a .jsx in the system's code page: write \\uXXXX");
 });

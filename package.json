@@ -9,7 +9,9 @@
     "test": "node --test test/*.test.js",
     "build": "node scripts/build.js",
     "release": "npm test && npm run build",
-    "gen:uxp": "node scripts/gen-aehost.js"
+    "gen:uxp": "node scripts/gen-aehost.js",
+    "gen:jsx": "node scripts/gen-project-jsx.js",
+    "gen": "npm run gen:uxp && npm run gen:jsx"
   },
   "devDependencies": {
     "acorn": "^8.19.0"
