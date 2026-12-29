@@ -421,7 +421,7 @@
 
   /* Which item of a list comes in when: 0 is first. Random is the same every time. */
   function turns(n, order) {
-    var out = [], i, j, t, seed = 7;
+    var out = [], i, j, t, seed = 62;
     for (i = 0; i < n; i++) { out.push(order === "reverse" ? n - 1 - i : (order === "center" ? Math.floor(Math.abs(i - (n - 1) / 2)) : i)); }
     if (order === "random") {
       for (i = n - 1; i > 0; i--) { seed = (seed * 16807) % 2147483647; j = seed % (i + 1); t = out[i]; out[i] = out[j]; out[j] = t; }

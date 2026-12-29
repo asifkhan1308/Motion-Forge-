@@ -197,7 +197,7 @@ test("Stagger and Stagger order change when list items come in", () => {
   const starts = (more) => {
     const b = saas.buildContents(p, Object.assign({}, base, more), { width: 1920, height: 1080 });
     assert.equal(b.lists, true);
-    return b.layers.filter((l) => l.t === "t" && /^Roadmap row \d+\/0$/.test(l.id)).map((l) => l.k.o[0][0]);
+    return b.layers.filter((l) => l.t === "t" && /^Roadmap row \d+\/0$/.test(l.id)).map((l) => l.k.o.k[0][0]);
   };
   const normal = starts({}), wide = starts({ staggerPct: 200 }), back = starts({ staggerOrder: "reverse" }), none = starts({ staggerPct: 0 });
   assert.ok(normal.length >= 4 && normal.every((t, i) => !i || t > normal[i - 1]));
