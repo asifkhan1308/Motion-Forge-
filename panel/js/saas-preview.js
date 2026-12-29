@@ -175,26 +175,6 @@
     return clamp((tSec % cycle) / dur, 0, 1);
   }
 
-  function drawCursorIcon(c, x, y, s, pal, style) {
-    c.save();
-    c.translate(x, y);
-    c.scale(s, s);
-    if (style === "ring") {
-      c.beginPath(); c.arc(0, 0, 7, 0, Math.PI * 2);
-      c.fillStyle = rgba(pal.primary, 0.25); c.fill();
-      c.lineWidth = 1.8; c.strokeStyle = pal.primary; c.stroke();
-    } else {
-      c.shadowColor = "rgba(0,0,0,0.45)"; c.shadowBlur = 6; c.shadowOffsetY = 2;
-      c.beginPath();
-      c.moveTo(0, 0); c.lineTo(0, 15); c.lineTo(4.2, 11.4); c.lineTo(7.4, 17); c.lineTo(9.8, 15.6); c.lineTo(6.6, 10.2); c.lineTo(11.6, 9.6);
-      c.closePath();
-      c.fillStyle = pal.light ? "#15171E" : "#FFFFFF";
-      c.fill();
-      c.lineWidth = 1.2; c.strokeStyle = pal.light ? "#FFFFFF" : "#111216"; c.stroke();
-    }
-    c.restore();
-  }
-
   function applyPostFX(c, w, h, settings, pal) {
     if (!settings) { return; }
     if (settings.dofEnabled) {
@@ -261,7 +241,9 @@
     else if (comp) { s = MF.saas.fitScale(b.w, b.h, comp) * w / comp.width; }
     else { s = Math.min(w * 0.9 / b.w, h * 0.86 / b.h, w / 560); }
 
-    if (b.mid != null && !comp) { drawScene(c, w, h, settings, t >= b.mid, frame); }
+    /* Transitions and overlays are shown on top of a sample shot, the way they are used. */
+    var over = MF.saas.contentsOf(preset).info.over;
+    if ((b.mid != null || over) && !comp) { drawScene(c, w, h, settings, b.mid != null && t >= b.mid, frame); }
 
     c.save();
     c.translate(w / 2 + m.dx * s, h / 2 + m.dy * s);

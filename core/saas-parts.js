@@ -40,9 +40,11 @@
     [0.33, 1, 0.68, 1],               /* 4 soft out: fades */
     [0.7, 0, 0.2, 1],                 /* 5 whip */
     [0.34, 1.4, 0.64, 1],             /* 6 overshoot: scale and rotation only */
-    [0.37, 0, 0.63, 1]                /* 7 sine: idle loops */
+    [0.37, 0, 0.63, 1],               /* 7 sine: idle loops */
+    [0.11, 0, 0.5, 0],                /* 8 go: speeds up into a cut */
+    [0.5, 1, 0.89, 1]                 /* 9 stop: slows down out of it, at the speed 8 ends with */
   ];
-  var OUT = 0, INOUT = 1, EVEN = 2, IN = 3, SOFT = 4, WHIP = 5, BACK = 6, SINE = 7;
+  var OUT = 0, INOUT = 1, EVEN = 2, IN = 3, SOFT = 4, WHIP = 5, BACK = 6, SINE = 7, GO = 8, STOP = 9;
 
   function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
   function r2(n) { return Math.round(n * 100) / 100; }
@@ -230,6 +232,7 @@
     folder: [["L", 3, 6, 9, 6, 11, 8.5, 21, 8.5, 21, 19, 3, 19]],
     image: [["r", 3, 4.5, 18, 15, 2], ["c", 8.5, 9.5, 1.6], ["l", 3.5, 17.5, 9.5, 12.5, 13, 15.5, 16.5, 11.5, 20.5, 16]],
     cal: [["r", 3.5, 5, 17, 15.5, 2], ["l", 3.5, 10, 20.5, 10], ["l", 8, 3, 8, 6.5], ["l", 16, 3, 16, 6.5]],
+    copy: [["r", 14.5, 14.5, 11, 11, 2.5], ["l", 5.5, 15.5, 4, 15.5, 4, 4, 15.5, 4, 15.5, 5.5]],
     clock: [["c", 12, 12, 8.5], ["l", 12, 7, 12, 12, 15.5, 14]],
     globe: [["c", 12, 12, 8.5], ["l", 3.5, 12, 20.5, 12], ["l", 12, 3.5, 8.6, 8, 8.6, 16, 12, 20.5, 15.4, 16, 15.4, 8, 12, 3.5]],
     link: [["l", 10, 14, 14, 10], ["l", 8.5, 10.5, 5, 14, 5, 17.5, 6.8, 19.2, 10, 19, 13.5, 15.5], ["l", 10.5, 8.5, 14, 5, 17.4, 4.8, 19.2, 6.6, 19, 10, 15.5, 13.5]],
@@ -302,6 +305,12 @@
     }
     function fadeIn(x, y) { put("o", [[x, 0, SOFT], [y, 100]]); }
     function slideIn(dx, dy) { put("p", [[a, [dx, dy], OUT], [b, [0, 0]]]); }
+    /* { at: start, p|s|r|o|te|ts: [[seconds, value, curve], ...] } that repeats for ever */
+    function cycle(c) {
+      ["p", "s", "r", "o", "te", "ts"].forEach(function (q) {
+        if (c[q]) { put(q, c[q].map(function (k) { return [((c.at || 0) + k[0]) / dur, q === "s" && !(k[1] instanceof Array) ? [k[1], k[1]] : k[1], k[2] == null ? EVEN : k[2]]; }), c.back ? "p" : "c"); }
+      });
+    }
     if (!an) { return null; }
     for (name in an) {
       if (!has(an, name) || an[name] == null) { continue; }
@@ -329,6 +338,12 @@
       else if (name === "pulse") { put("o", [[0, v[1], SINE], [v[2] / dur, v[0], SINE]], "p"); }
       else if (name === "breathe") { put("s", [[0, [v[0], v[0]], SINE], [v[2] / dur, [v[1], v[1]], SINE]], "p"); }
       else if (name === "turn") { put("r", [[0, 0, EVEN], [v[0] / dur, v[1] || 360, EVEN]], "c"); }
+      else if (name === "drift") { put("p", [[0, [0, 0], EVEN], [v[2] / dur, [v[0], v[1]], EVEN]], "c"); }
+      else if (name === "cycle") { cycle(v); }
+      else if (name === "run") { /* a dash that travels along a line, over and over: [seconds, length in %, start] */
+        a = (v[2] || 0) / dur; b = v[0] / dur; d = (v[1] || 20) / 100;
+        put("te", [[a, 0, EVEN], [a + b * (1 - d), 100, EVEN], [a + b, 100, EVEN]], "c"); put("ts", [[a, 0, EVEN], [a + b * d, 0, EVEN], [a + b, 100, EVEN]], "c");
+      }
       else if (name === "draw") { put("te", [[a, 0, d == null ? OUT : d], [b, 100]]); }
       else if (name === "erase") { put("ts", [[a, 0, d == null ? OUT : d], [b, 100]]); }
       else { throw new Error("Unknown motion \"" + name + "\""); }
@@ -411,7 +426,7 @@
   K.r = function (r) { return r2((r || 0) * this.pal.rk); };
 
   K._paint = function (o, p) {
-    p.f = o.f; p.st = o.s; p.sw = o.sw; p.a = o.a; p.cp = o.cap; p.da = o.dash; p.tr = o.tr; p.an = o.an; p.rp = o.rp; p.pv = o.pv;
+    p.f = o.f; p.st = o.s; p.sw = o.sw; p.a = o.a; p.cp = o.cap; p.da = o.dash; p.tr = o.tr; p.an = o.an; p.rp = o.rp && (o.rp.length > 1 ? o.rp : [o.rp[0], [1, 0, 0]]); p.pv = o.pv;
     return this._push(p);
   };
 
@@ -443,9 +458,18 @@
 
   /* Part of a circle's outline; from and to are percent, clockwise from the top. */
   K.arc = function (cx, cy, r, from, to, o) {
+    var v = [], n, i, a, st, q, tx, ty;
     o = o || {};
-    o.tr = [from, to];
     if (o.cap == null) { o.cap = 2; }
+    if (from < 0 || to > 100) { /* over 12 o'clock: a path of its own, since a trim cannot start below zero */
+      n = Math.max(1, Math.ceil((to - from) / 12.5)); st = (to - from) / n * Math.PI / 50; q = 4 / 3 * Math.tan(st / 4) * r;
+      for (i = 0; i <= n; i++) {
+        a = from * Math.PI / 50 - Math.PI / 2 + st * i; tx = -Math.sin(a) * q; ty = Math.cos(a) * q;
+        v.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r, i ? -tx : 0, i ? -ty : 0, i < n ? tx : 0, i < n ? ty : 0]);
+      }
+      return this._paint(o, { q: { s: "p", v: v, cl: 0 }, b: bounds(v) });
+    }
+    o.tr = [from, to];
     return this.oval(cx, cy, r * 2, r * 2, o);
   };
 
@@ -923,7 +947,7 @@
         if (!has(T, p) || ((p === "te" || p === "ts") !== !!own)) { continue; }
         any = true;
         out[p] = { k: T[p].k.map(function (k) {
-          var v = k[1] instanceof Array ? [r2(k[1][0]), r2(k[1][1])] : r2(k[1]), row = [r3(clamp(k[0], 0, T[p].lp ? 1e6 : 1) * dur), v];
+          var v = k[1] instanceof Array ? [r2(k[1][0]), r2(k[1][1])] : r2(k[1]), row = [r3(clamp(k[0], T[p].lp ? -1e6 : 0, T[p].lp ? 1e6 : 1) * dur), v];
           if (k[2]) { row.push(k[2]); }
           return row;
         }) };
@@ -988,7 +1012,7 @@
     function fxOut(f, p) {
       var o = { d: f.do, t0: r3(clamp(f.at[0], 0, 1) * dur), t1: r3(clamp(f.at[1], 0, 1) * dur) };
       if (f.do === "type") { o.caret = f.caret === false ? 0 : 1; }
-      if (f.do === "count") { o.from = f.from || 0; }
+      if (f.do === "count") { o.from = f.from || 0; o.e = f.ease === "inout" ? 1 : (f.ease === "even" ? 2 : 0); }
       if (f.do === "in" || f.do === "out") { o.by = f.by || "w"; o.dx = f.dx || 0; o.dy = f.dy == null ? r2(p.sz * 0.6) : f.dy; o.sc = f.scale == null ? 100 : f.scale; o.bl = f.blur || 0; o.rot = f.rot || 0; o.op = f.op == null ? 0 : f.op; }
       if (f.do === "sweep") { o.c = paint(f.c || "primary").slice(0, 3); o.wd = f.width || 30; if (f.loop) { o.lp = "c"; } }
       if (f.do === "track") { o.from = f.from || 0; }
@@ -1033,12 +1057,19 @@
     }
 
     kit.levels.forEach(function (lv, li) {
-      var plain = [], texts = [], first = layers.length, ck = null;
+      var plain = [], texts = [], first = layers.length, ck = null, part = 0;
       pal = lv.o.theme ? palette({ brand: brand, controls: { theme: lv.o.theme }, borderRadius: kit.set.borderRadius }) : kit.pal;
       if (lv.o.clip) {
         ck = { k: lv.o.clip.map(function (q) {
           return [r3(clamp(q[0], 0, 1) * dur), [r2(q[1] - cx), r2(q[2] - cy), r2(q[1] + q[3] - cx), r2(q[2] + q[4] - cy)], q[5] == null ? INOUT : q[5]];
         }) };
+      }
+      function flush() {
+        if (!plain.length) { return; }
+        part++;
+        layers.push(shapeLayer("shapes:" + li + (part > 1 ? ":" + part : ""), (li === 0 && !kit.full ? "Shapes" : lv.n + (lv.n === "Cursor" ? "" : " \u00B7 Shapes")) + (part > 1 ? " " + part : ""), plain,
+          part > 1 ? null : (lv.o.shadow ? { sh: [{ c: [0, 0, 0], a: pal.light ? 0.2 : 0.5, y: 22, b: 70 }] } : (lv.o.cursor ? { sh: [{ c: [0, 0, 0], a: 0.4, y: 5, b: 14 }] } : null))));
+        plain = [];
       }
       lv.units.forEach(function (u) {
         var T = tracksOf(u.an, dur), b = null, shapes = [], e;
@@ -1047,15 +1078,13 @@
         if (T && (T.te || T.ts)) { throw new Error("draw/erase belong on a line, not on the group \"" + u.n + "\""); }
         e = { u: u, T: T, b: b, shapes: shapes };
         if (shapes.length) {
-          if (u.o.blur) { layers.push(shapeLayer("blur:" + u.n, u.n, [e], { bl: u.o.blur })); }
+          /* A blurred group is a layer of its own, between what was drawn before and after it. */
+          if (u.o.blur) { flush(); layers.push(shapeLayer("blur:" + u.n, u.n, [e], { bl: u.o.blur })); }
           else { plain.push(e); }
         }
         u.parts.filter(function (p) { return p.t; }).forEach(function (p, ti) { texts.push(textLayer(u, p, T || {}, b, ti)); });
       });
-      if (plain.length) {
-        layers.push(shapeLayer("shapes:" + li, li === 0 && !kit.full ? "Shapes" : lv.n + (lv.n === "Cursor" ? "" : " · Shapes"), plain,
-          lv.o.shadow ? { sh: [{ c: [0, 0, 0], a: pal.light ? 0.2 : 0.5, y: 22, b: 70 }] } : (lv.o.cursor ? { sh: [{ c: [0, 0, 0], a: 0.4, y: 5, b: 14 }] } : null)));
-      }
+      flush();
       texts.forEach(function (t) { layers.push(t); });
       if (ck) { for (; first < layers.length; first++) { layers[first].ck = ck; } }
     });
@@ -1079,6 +1108,7 @@
    *   mid    transitions: when the screen is fully covered (0-1), where your cut goes
    *   sample modifiers: which stand-in the preview moves; nothing is added in After Effects
    *   size   function (controls) -> [w, h], for cards that follow the length of their copy
+   *   over   an overlay: the preview shows it on top of a sample shot
    *   dur    natural length in seconds; best and tip: the written details
    */
   function define(id, info, fn) {
@@ -1166,6 +1196,18 @@
     return a[1] + (b[1] - a[1]) * p;
   }
 
+  /* 12480 -> "12,480" and 12480 -> "12.5K", for values that come from pasted data. */
+  function comma(v) {
+    var w = String(Math.round(Math.abs(v)));
+    while (/^(\d+)(\d{3})/.test(w)) { w = w.replace(/^(\d+)(\d{3})/, "$1,$2"); }
+    return (v < 0 ? "-" : "") + w;
+  }
+  function short(v) {
+    var a = Math.abs(v), u = a >= 1e9 ? [1e9, "B"] : (a >= 1e6 ? [1e6, "M"] : (a >= 1e4 ? [1e3, "K"] : [1, ""])), n = a / u[0], t;
+    t = u[0] === 1 ? (n % 1 ? String(Math.round(n * 10) / 10) : comma(n)) : String(n >= 100 ? Math.round(n) : Math.round(n * 10) / 10);
+    return (v < 0 ? "-" : "") + t + u[1];
+  }
+
   /* The number inside "$48,290" counted up to p (0-1), keeping its prefix, commas and decimals. */
   function countText(s, p, from) {
     var m = /[0-9][0-9,]*(\.[0-9]+)?/.exec(s), d, end, w, out;
@@ -1179,9 +1221,9 @@
   }
 
   return {
-    CURVES: CURVES, ICONS: ICONS, EASE: { OUT: OUT, INOUT: INOUT, EVEN: EVEN, IN: IN, SOFT: SOFT, WHIP: WHIP, BACK: BACK, SINE: SINE },
+    CURVES: CURVES, ICONS: ICONS, EASE: { OUT: OUT, INOUT: INOUT, EVEN: EVEN, IN: IN, SOFT: SOFT, WHIP: WHIP, BACK: BACK, SINE: SINE, GO: GO, STOP: STOP },
     define: define, add: add, added: ADDED, sample: sample, get: get, contentsFor: contentsFor, registry: REG, samples: SAMPLES,
     build: build, inside: inside, palette: palette, color: color, durationOf: durationOf,
-    at: at, countText: countText, textWidth: textWidth, wrap: wrap, fontNames: fontNames, mix: mix, hexRgb: hexRgb
+    at: at, countText: countText, textWidth: textWidth, wrap: wrap, fontNames: fontNames, mix: mix, hexRgb: hexRgb, comma: comma, short: short
   };
 });

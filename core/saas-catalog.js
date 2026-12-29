@@ -700,14 +700,14 @@
       { aeLayerKind: "shape-aura", dimensions: [1920, 1080], tracks: { opacity: { from: 0, to: 100 } } },
       { loopDefault: true }
     ),
-    tpl("bg-grain-vignette", "Studio Vignette & Hairline Frame", "backgrounds", "modifier", "Linear", false, 0.8, E_APPLE, "apple-focus", 0,
-      ["vignette", "frame", "film", "polish", "overlay"], "Subtle cinema vignette and 1px architectural safe-margin frame.", "cam-spotlight-box",
+    tpl("bg-grain-vignette", "Studio Vignette & Hairline Frame", "backgrounds", "component", "Linear", false, 0.8, E_APPLE, "apple-focus", 0,
+      ["vignette", "frame", "film", "polish", "overlay"], "Darker corners and a fine frame with corner marks, laid over your shot.", "cam-spotlight-box",
       [
         { key: "dimOpacity", label: "Vignette Dim", type: "slider", min: 0.15, max: 0.65, step: 0.05, default: 0.35 },
         { key: "boxWidth", label: "Frame Width", type: "slider", min: 60, max: 90, step: 2, unit: "%", default: 82 },
         { key: "glowBoost", label: "Edge Glow", type: "slider", min: 0, max: 12, step: 1, unit: "px", default: 4 }
       ],
-      { aeLayerKind: "modifier", tracks: { opacity: { from: 0, to: 100 } } }
+      { aeLayerKind: "background-rig", tracks: { opacity: { from: 0, to: 100 } } }
     ),
 
     /* ==================== 7. AI & AUTOMATION FLOWS (10) ==================== */

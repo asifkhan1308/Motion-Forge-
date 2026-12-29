@@ -30,6 +30,8 @@
     var d = partsMod ? partsMod.get(p.id) : null;
     if (!d) { return; }
     if (d.info.dur) { p.defaultDuration = d.info.dur; }
+    p.supportsCsv = !!d.info.csv;
+    p.defaultCsv = d.info.csv || "";
     if (d.fn && d.info.w) { p.keyframes.dimensions = [d.info.w, d.info.h]; }
     if (d.info.full) { p.keyframes.dimensions = [1920, 1080]; }
     p.bestFor = d.info.best || "";
@@ -123,7 +125,7 @@
       var cols = lines[i].split(/[,\t;]+/).map(function (s) { return s.trim(); });
       if (cols.length >= 2) {
         var v = parseFloat(cols[1].replace(/[^0-9.\-]/g, ""));
-        if (isFinite(v)) { out.push({ label: cols[0].slice(0, 14), value: v }); }
+        if (isFinite(v)) { out.push({ label: cols[0].slice(0, 26), value: v }); }
       } else if (cols.length === 1) {
         var v1 = parseFloat(cols[0].replace(/[^0-9.\-]/g, ""));
         if (isFinite(v1)) { out.push({ label: "P" + (out.length + 1), value: v1 }); }
@@ -188,7 +190,7 @@
       autoResize: preset.autoResize !== false,
       includeSFX: preset.category === "sound-sfx",
       linkBrandRig: true,
-      csvData: preset.supportsCsv ? DEFAULT_CSV : "",
+      csvData: preset.supportsCsv ? (preset.defaultCsv || DEFAULT_CSV) : "",
       /* Brand & Dynamic Controls */
       brand: clone(brand),
       controls: ctrl
@@ -378,7 +380,8 @@
   function buildContents(preset, settings, comp) {
     var c = contentsOf(preset);
     if (!c) { return null; }
-    return partsMod.build(preset, settings, { frame: comp, rows: settings.csvData ? parseChartData(settings.csvData) : [] });
+    var rows = preset.supportsCsv ? parseChartData(settings.csvData) : [], own = rows.length > 0 && String(settings.csvData).trim() !== preset.defaultCsv;
+    return partsMod.build(preset, settings, { frame: comp, own: own, rows: rows.length ? rows : parseChartData(preset.defaultCsv) });
   }
 
   function buildApplyPayload(preset, settings, dropOpts) {

@@ -198,6 +198,7 @@
   function widthOf(c, s, ls) { return c.measureText(s).width + s.length * (ls || 0); }
 
   function ease3(u) { u = clamp(u, 0, 1); return 1 - Math.pow(1 - u, 3); }
+  function inout3(u) { return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(2 - 2 * u, 3) / 2; }
 
   function drawText(c, b, l, t, lt, alpha) {
     var s = l.s, fam = b.css[l.ff], size = l.sz, ls, lines, widest = 0, o, fxs = l.fx || [], reveal = null, sweep = null, caret = "", step, i;
@@ -215,7 +216,7 @@
     }
     for (i = 0; i < fxs.length; i++) {
       var f = fxs[i], u = f.t1 > f.t0 ? clamp((t - f.t0) / (f.t1 - f.t0), 0, 1) : 1;
-      if (f.d === "count") { s = P.countText(s, ease3(u), f.from); }
+      if (f.d === "count") { s = P.countText(s, f.e === 2 ? u : (f.e === 1 ? inout3(u) : ease3(u)), f.from); }
       else if (f.d === "type") {
         step = Math.round(u * s.length);
         if (f.caret && (step < s.length ? t >= f.t0 - 0.4 : Math.floor((lt == null ? t : lt) * 2.2) % 2 === 0)) { caret = "|"; }
