@@ -105,8 +105,7 @@
       [
         { key: "tiltX", label: "Pitch X", type: "slider", min: -35, max: 35, step: 1, unit: "deg", default: 18 },
         { key: "tiltY", label: "Yaw Y", type: "slider", min: -35, max: 35, step: 1, unit: "deg", default: -16 },
-        { key: "floatAmp", label: "Float Distance", type: "slider", min: 2, max: 36, step: 1, unit: "px", default: 12 },
-        { key: "borderRadius", label: "Corner Radius", type: "slider", min: 0, max: 32, step: 1, unit: "px", default: 16 }
+        { key: "floatAmp", label: "Float Distance", type: "slider", min: 0, max: 40, step: 1, unit: "px", default: 12 }
       ],
       { aeLayerKind: "modifier", threeD: true, tracks: { scale: { from: [92, 92, 100], to: [100, 100, 100] }, positionY: { offsetFrom: 34, offsetTo: 0 }, rotateX: { from: "ctrl.tiltX", to: "ctrl.tiltX * 0.65" }, rotateY: { from: "ctrl.tiltY", to: "ctrl.tiltY * 0.65" }, opacity: { from: 0, to: 100 } } },
       { loopDefault: true }
@@ -294,8 +293,7 @@
     tpl("micro-copy-confirm", "Copy-to-Clipboard Morph", "cursor-micro", "component", "Vercel", false, 0.9, E_OUT, "snappy-spring", 3,
       ["copy", "clipboard", "check", "morph", "snippet"], "Copy icon morphing into an emerald check with confirmation label.", "micro-button-press",
       [
-        { key: "buttonLabel", label: "Copied Label", type: "text", default: "Copied API Key" },
-        { key: "showSpinner", label: "Morph State", type: "toggle", default: false }
+        { key: "buttonLabel", label: "Copied Label", type: "text", default: "Copied API Key" }
       ],
       { aeLayerKind: "shape-button", dimensions: [320, 74], tracks: { scale: { from: [94, 94], to: [100, 100] }, opacity: { from: 0, to: 100 } } }
     ),
@@ -333,14 +331,13 @@
         { key: "blurAmount", label: "Start Blur", type: "slider", min: 4, max: 36, step: 1, unit: "px", default: 12 },
         { key: "startScale", label: "Start Scale", type: "slider", min: 92, max: 118, step: 1, unit: "%", default: 106 }
       ],
-      { aeLayerKind: "modifier", blurFrom: "ctrl.blurAmount", tracks: { scale: { from: [106, 106], to: [100, 100] }, opacity: { from: 0, to: 100 }, blur: { from: "ctrl.blurAmount", to: 0 } } }
+      { aeLayerKind: "modifier", blurFrom: "ctrl.blurAmount", tracks: { scale: { from: ["ctrl.startScale", "ctrl.startScale"], to: [100, 100] }, opacity: { from: 0, to: 100 }, blur: { from: "ctrl.blurAmount", to: 0 } } }
     ),
     tpl("type-gradient-shimmer", "Gradient Shimmer Headline", "typography", "component", "Vercel", true, 1.4, E_APPLE, "smooth-ease", 0,
       ["gradient", "shimmer", "metallic", "headline", "hero"], "Animated metallic accent shimmer sweeping across crisp display typography.", "type-gradient-shimmer",
       [
         { key: "headline", label: "Headline", type: "text", default: "Next-Gen Motion" },
-        { key: "shimmerWidth", label: "Beam Width", type: "slider", min: 15, max: 60, step: 1, unit: "%", default: 32 },
-        { key: "shimmerAngle", label: "Sweep Angle", type: "slider", min: -45, max: 45, step: 1, unit: "deg", default: 18 }
+        { key: "shimmerWidth", label: "Shimmer Width", type: "slider", min: 15, max: 60, step: 1, unit: "%", default: 32 }
       ],
       { aeLayerKind: "text", tracks: { opacity: { from: 0, to: 100 }, scale: { from: [97, 97], to: [100, 100] } } },
       { loopDefault: true }
@@ -359,7 +356,7 @@
       [
         { key: "prefixText", label: "Static Prefix", type: "text", default: "Build" },
         { key: "wordsList", label: "Cycle Words", type: "text", default: "faster, smarter, cleaner" },
-        { key: "holdRatio", label: "Hold Time", type: "slider", min: 0.3, max: 0.85, step: 0.05, default: 0.65 }
+        { key: "holdRatio", label: "Hold Time", type: "slider", min: 0.5, max: 0.9, step: 0.05, default: 0.65 }
       ],
       { aeLayerKind: "text", tracks: { positionY: { offsetFrom: 28, offsetTo: 0 }, opacity: { from: 0, to: 100 } } },
       { loopDefault: true }
@@ -386,7 +383,7 @@
         { key: "headline", label: "Impact Word", type: "text", default: "ZERO LATENCY" },
         { key: "startScale", label: "Slam Scale", type: "slider", min: 120, max: 200, step: 5, unit: "%", default: 155 }
       ],
-      { aeLayerKind: "text", tracks: { scale: { from: [155, 155], to: [100, 100] }, opacity: { from: 0, to: 100 } } }
+      { aeLayerKind: "text", tracks: { scale: { from: ["ctrl.startScale", "ctrl.startScale"], to: [100, 100] }, opacity: { from: 0, to: 100 } } }
     ),
     tpl("type-cli-stream", "Terminal CLI Output Stream", "typography", "component", "Vercel", false, 1.3, E_OUT, "smooth-ease", 0,
       ["terminal", "cli", "console", "logs", "mono"], "Monospace command lines streaming in with status checkmarks.", "code-terminal",
@@ -513,8 +510,8 @@
       ["waterfall", "mrr", "finance", "saas"], "Stepped expansion, contraction and net-new MRR bars animating in order.", "data-chart-draw",
       [
         { key: "chartTitle", label: "Title", type: "text", default: "Net MRR Bridge" },
-        { key: "barCount", label: "Steps", type: "slider", min: 4, max: 8, step: 1, default: 6 },
-        { key: "showLine", label: "Trend Line", type: "toggle", default: false }
+        { key: "barCount", label: "Steps", type: "slider", min: 3, max: 6, step: 1, default: 6 },
+        { key: "showLine", label: "Connecting Lines", type: "toggle", default: true }
       ],
       { aeLayerKind: "shape-chart", dimensions: [580, 300], tracks: { opacity: { from: 0, to: 100 } } }
     ),
@@ -529,14 +526,13 @@
 
     /* ==================== 5. CAMERA, ZOOM & SPOTLIGHT FOCUS (10) ==================== */
     tpl("cam-auto-zoom", "Smooth Auto-Zoom & Pan", "camera-focus", "modifier", "Loom", true, 0.9, E_APPLE, "apple-focus", 0,
-      ["camera", "zoom", "pan", "vignette", "focus"], "Eased push-in toward a target UI coordinate with soft vignette framing.", "cam-auto-zoom",
+      ["camera", "zoom", "pan", "punch-in", "focus"], "Zooms your layer in on the point you choose, which glides to the middle of the frame.", "cam-auto-zoom",
       [
         { key: "zoomScale", label: "Zoom Level", type: "slider", min: 115, max: 240, step: 5, unit: "%", default: 165 },
-        { key: "focusX", label: "Focus X", type: "slider", min: 15, max: 85, step: 1, unit: "%", default: 62 },
-        { key: "focusY", label: "Focus Y", type: "slider", min: 15, max: 85, step: 1, unit: "%", default: 42 },
-        { key: "vignette", label: "Vignette", type: "slider", min: 0, max: 0.85, step: 0.05, default: 0.45 }
+        { key: "focusX", label: "Focus X", type: "slider", min: 0, max: 100, step: 1, unit: "%", default: 62 },
+        { key: "focusY", label: "Focus Y", type: "slider", min: 0, max: 100, step: 1, unit: "%", default: 42 }
       ],
-      { aeLayerKind: "modifier", tracks: { scale: { from: [100, 100], to: ["ctrl.zoomScale", "ctrl.zoomScale"] }, positionX: { offsetFrom: 0, offsetTo: -110 }, positionY: { offsetFrom: 0, offsetTo: 50 } } }
+      { aeLayerKind: "modifier", tracks: { scale: { from: [100, 100], to: ["ctrl.zoomScale", "ctrl.zoomScale"] }, focus: ["ctrl.focusX", "ctrl.focusY"] } }
     ),
     tpl("cam-spotlight-box", "Spotlight Highlight Box", "camera-focus", "component", "Linear", true, 0.8, E_OUT, "smooth-ease", 0,
       ["spotlight", "cutout", "highlight", "dim", "callout"], "Dimming scrim with a rounded glowing cutout that tracks an active UI region.", "cam-spotlight-box",
@@ -548,22 +544,20 @@
       { aeLayerKind: "shape-spotlight", dimensions: [1920, 1080], tracks: { opacity: { from: 0, to: 100 }, scale: { from: [108, 108], to: [100, 100] } } }
     ),
     tpl("cam-parallax-scroll", "Parallax Scroll Simulation", "camera-focus", "modifier", "Framer", true, 1.6, E_APPLE, "smooth-ease", 0,
-      ["scroll", "parallax", "webpage", "demo", "vertical"], "Automatic smooth vertical webpage scroll with eased inspection stops.", "cam-parallax-scroll",
+      ["scroll", "parallax", "webpage", "demo", "vertical"], "Scrolls a long page screenshot upwards in smooth steps, resting between them.", "cam-parallax-scroll",
       [
-        { key: "scrollDist", label: "Scroll Travel", type: "slider", min: 80, max: 600, step: 10, unit: "px", default: 280 },
-        { key: "stops", label: "Pause Stops", type: "slider", min: 1, max: 3, step: 1, default: 2 },
-        { key: "parallaxDepth", label: "Parallax Depth", type: "slider", min: 0, max: 1, step: 0.05, default: 0.35 }
+        { key: "scrollDist", label: "Scroll Distance", type: "slider", min: 100, max: 4000, step: 20, unit: "px", default: 1260 },
+        { key: "stops", label: "Pauses", type: "slider", min: 0, max: 5, step: 1, default: 2 }
       ],
-      { aeLayerKind: "modifier", tracks: { positionY: { offsetFrom: 0, offsetTo: -280 } } }
+      { aeLayerKind: "modifier", tracks: { positionY: { offsetFrom: 0, offsetTo: "ctrl.scrollDist * -1" }, stops: "ctrl.stops" } }
     ),
     tpl("cam-whip-pan", "3D Tilt Whip-Pan Transition", "camera-focus", "transition", "Apple", true, 0.65, E_WHIP, "crisp-exit", 2,
       ["whip", "transition", "3d", "perspective", "cut"], "Fast perspective rotation whipping cleanly from one product screen to the next.", "cam-whip-pan",
       [
         { key: "direction", label: "Direction", type: "select", options: ["left", "right", "up"], default: "left" },
-        { key: "tiltY", label: "Whip Angle", type: "slider", min: 10, max: 45, step: 1, unit: "deg", default: 26 },
-        { key: "motionBlur", label: "Motion Blur", type: "toggle", default: true }
+        { key: "motionBlur", label: "Blurred Streaks", type: "toggle", default: true }
       ],
-      { aeLayerKind: "modifier", threeD: true, tracks: { positionX: { offsetFrom: 420, offsetTo: 0 }, rotateY: { from: "ctrl.tiltY", to: 0 }, scale: { from: [92, 92, 100], to: [100, 100, 100] } } }
+      { aeLayerKind: "modifier", tracks: { positionX: { offsetFrom: 420, offsetTo: 0 } } }
     ),
     tpl("cam-loupe-magnify", "Circular Loupe Magnifier", "camera-focus", "component", "Apple", true, 0.9, E_OUT, "snappy-spring", 2,
       ["loupe", "magnifier", "zoom", "inspect", "lens"], "Glass circular zoom lens gliding over micro-UI details with crisp rim.", "cam-loupe",
@@ -594,7 +588,7 @@
       [
         { key: "tiltX", label: "Pitch Arc", type: "slider", min: -30, max: 30, step: 1, unit: "deg", default: 22 },
         { key: "tiltY", label: "Orbit Yaw", type: "slider", min: -35, max: 35, step: 1, unit: "deg", default: -24 },
-        { key: "floatAmp", label: "Drift", type: "slider", min: 4, max: 24, step: 1, unit: "px", default: 8 }
+        { key: "floatAmp", label: "Float Distance", type: "slider", min: 0, max: 40, step: 1, unit: "px", default: 8 }
       ],
       { aeLayerKind: "modifier", threeD: true, tracks: { rotateX: { from: "ctrl.tiltX", to: 4 }, rotateY: { from: "ctrl.tiltY", to: 0 }, scale: { from: [86, 86, 100], to: [100, 100, 100] } } }
     ),
@@ -602,21 +596,19 @@
       ["crop", "frame", "zoom", "punch-in"], "Clean punch-in framing onto a feature panel without harsh jumps.", "cam-auto-zoom",
       [
         { key: "zoomScale", label: "Zoom", type: "slider", min: 110, max: 200, step: 5, unit: "%", default: 140 },
-        { key: "focusX", label: "Target X", type: "slider", min: 20, max: 80, step: 1, unit: "%", default: 50 },
-        { key: "focusY", label: "Target Y", type: "slider", min: 20, max: 80, step: 1, unit: "%", default: 50 },
-        { key: "vignette", label: "Vignette", type: "slider", min: 0, max: 0.6, step: 0.05, default: 0.25 }
+        { key: "focusX", label: "Focus X", type: "slider", min: 0, max: 100, step: 1, unit: "%", default: 30 },
+        { key: "focusY", label: "Focus Y", type: "slider", min: 0, max: 100, step: 1, unit: "%", default: 60 }
       ],
-      { aeLayerKind: "modifier", tracks: { scale: { from: [100, 100], to: ["ctrl.zoomScale", "ctrl.zoomScale"] } } }
+      { aeLayerKind: "modifier", tracks: { scale: { from: [100, 100], to: ["ctrl.zoomScale", "ctrl.zoomScale"] }, focus: ["ctrl.focusX", "ctrl.focusY"] } }
     ),
     tpl("cam-ken-burns", "Subtle Ken Burns Drift", "camera-focus", "modifier", "Apple", false, 2.4, E_SINE, "smooth-ease", 0,
       ["drift", "slow", "pan", "subtle", "ambient"], "Ultra-smooth micro scale drift keeping hero screenshots alive.", "cam-auto-zoom",
       [
         { key: "zoomScale", label: "End Scale", type: "slider", min: 104, max: 130, step: 2, unit: "%", default: 112 },
-        { key: "focusX", label: "Pan X", type: "slider", min: 35, max: 65, step: 1, unit: "%", default: 54 },
-        { key: "focusY", label: "Pan Y", type: "slider", min: 35, max: 65, step: 1, unit: "%", default: 48 },
-        { key: "vignette", label: "Vignette", type: "slider", min: 0, max: 0.4, step: 0.05, default: 0.1 }
+        { key: "focusX", label: "Drift To X", type: "slider", min: 35, max: 65, step: 1, unit: "%", default: 54 },
+        { key: "focusY", label: "Drift To Y", type: "slider", min: 35, max: 65, step: 1, unit: "%", default: 48 }
       ],
-      { aeLayerKind: "modifier", tracks: { scale: { from: [100, 100], to: ["ctrl.zoomScale", "ctrl.zoomScale"] } } }
+      { aeLayerKind: "modifier", tracks: { scale: { from: [100, 100], to: ["ctrl.zoomScale", "ctrl.zoomScale"] }, focus: ["ctrl.focusX", "ctrl.focusY"] } }
     ),
 
     /* ==================== 6. BACKGROUNDS & AMBIENT ELEMENTS (10) ==================== */
@@ -1066,7 +1058,7 @@
       [
         { key: "tiltX", label: "Pitch (X)", type: "slider", min: -30, max: 30, step: 1, unit: "deg", default: 16 },
         { key: "tiltY", label: "Yaw (Y)", type: "slider", min: -30, max: 30, step: 1, unit: "deg", default: -14 },
-        { key: "floatAmp", label: "Float Amp", type: "slider", min: 0, max: 24, step: 1, unit: "px", default: 10 }
+        { key: "floatAmp", label: "Float Distance", type: "slider", min: 0, max: 40, step: 1, unit: "px", default: 10 }
       ],
       { aeLayerKind: "modifier", threeD: true, tracks: { rotateX: { from: "ctrl.tiltX", to: 4 }, rotateY: { from: "ctrl.tiltY", to: -4 }, scale: { from: [90, 90, 100], to: [100, 100, 100] } } }
     ),
@@ -1074,8 +1066,7 @@
       ["badge", "pill", "auto-resize", "announcement", "tag"], "Compact announcement badge with automatic sourceRectAtTime() padding and shimmer sweep.", "micro-button-press",
       [
         { key: "buttonLabel", label: "Badge Copy", type: "text", default: "New · v3.0 Engine" },
-        { key: "sheenSweep", label: "Sheen Sweep", type: "toggle", default: true },
-        { key: "showSpinner", label: "Pulse State", type: "toggle", default: false }
+        { key: "sheenSweep", label: "Sheen Sweep", type: "toggle", default: true }
       ],
       { aeLayerKind: "shape-button", dimensions: [280, 62], tracks: { scale: { from: [78, 78], to: [100, 100] }, opacity: { from: 0, to: 100 } } }
     ),

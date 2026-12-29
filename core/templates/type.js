@@ -61,17 +61,19 @@
     best: "One promise with several endings: build faster, smarter, cleaner.",
     tip: "Separate the words with commas, up to five. Each one is its own layer, so timing any of them is easy."
   }, function (k, c, w, h) {
-    var words = String(c.wordsList || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 5), size = 128, pre = String(c.prefixText || "").trim(), pw, ww, x, step, total;
+    var words = String(c.wordsList || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 5), size = 128, pre = String(c.prefixText || "").trim(), pw, ww, x, step, total, move;
     if (!words.length) { words = ["faster"]; }
     function wd(s) { return k.width(s, size, { w: 800 }); }
     pw = pre ? wd(pre) + size * 0.3 : 0; ww = Math.max.apply(null, words.map(wd)); total = pw + ww;
     if (total > w) { size *= w / total; pw = pre ? wd(pre) + size * 0.3 : 0; ww = Math.max.apply(null, words.map(wd)); total = pw + ww; }
     x = w / 2 - total / 2; step = 0.96 / words.length;
+    /* Hold Time: the share of its turn a word stands still; the rest goes to its two moves. */
+    move = step * (1 - Math.max(0.5, Math.min(0.9, Number(c.holdRatio) || 0.65)));
     if (pre) { k.g("Opening words", { left: [0, 0.14, 40] }, function () { k.text(pre, x, h / 2, size, { w: 800, n: "Text" }); }); }
     k.g("Word plate", { fade: [0.04, 0.14] }, function () { k.box(x + pw - 26, h / 2 - size * 0.62, ww + 52, size * 1.24, { f: "primary/16", s: "primary/45", sw: 2, r: 22 }); });
     words.forEach(function (t, i) {
-      var a = 0.05 + i * step, last = i === words.length - 1, fx = [{ do: "in", by: "l", at: [a, a + step * 0.42], dy: size * 1.1 }];
-      if (!last) { fx.push({ do: "out", by: "l", at: [a + step * 0.8, a + step * 1.14], dy: -size * 1.1 }); }
+      var a = 0.05 + i * step, last = i === words.length - 1, fx = [{ do: "in", by: "l", at: [a, a + move * 1.2], dy: size * 1.1 }];
+      if (!last) { fx.push({ do: "out", by: "l", at: [a + step * 1.14 - move, a + step * 1.14], dy: -size * 1.1 }); }
       k.g("Word " + (i + 1), null, function () { k.text(t, x + pw + ww / 2, h / 2, size, { w: 800, al: "c", c: "primary", mask: 1, fx: fx }); });
     });
   });

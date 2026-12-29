@@ -169,7 +169,7 @@
       tiltY: ctrl.tiltY != null ? ctrl.tiltY : 0,
       rotateZ: 0,
       dofEnabled: preset.id === "cam-dof-3d-rig",
-      autoFloat: preset.id === "ui-isometric-float" || preset.id === "cam-dof-3d-rig",
+      autoFloat: ctrl.floatAmp != null,
       borderRadius: ctrl.borderRadius != null ? ctrl.borderRadius : brand.borderRadius,
       borderWidth: brand.mode === "brutalist" ? 2 : 1,
       shadowSoftness: brand.mode === "brutalist" ? 0 : 24,
@@ -188,6 +188,19 @@
       brand: clone(brand),
       controls: ctrl
     };
+  }
+
+  /* Sets one control of a template. Tilt and corners are settings of the whole layer as well. */
+  function setControl(settings, key, value) {
+    settings.controls[key] = value;
+    if (key === "tiltX" || key === "tiltY" || key === "borderRadius") { settings[key] = value; }
+    return settings;
+  }
+
+  /* How far "Slow float" moves a layer up and down, in HD pixels. */
+  function floatBy(settings) {
+    var own = settings.controls && settings.controls.floatAmp;
+    return own != null ? Math.max(0, Number(own) || 0) : 21.6;
   }
 
   /* ---------- Physics / Easing Evaluator ---------- */
@@ -329,6 +342,23 @@
     return out;
   }
 
+  /* One move made in stops + 1 goes, with a rest after each but the last. */
+  function restingKeys(c, stops) {
+    var n = stops + 1, go = 0.7 / n, rest = 0.3 / stops, out = [], i, t = 0;
+    for (i = 1; i <= n; i++) {
+      out.push({ u0: t, p0: (i - 1) / n, u1: i === n ? 1 : t + go, p1: i / n, c: c });
+      t += go;
+      if (i < n) { out.push({ u0: t, p0: i / n, u1: t + rest, p1: i / n, c: [0.33, 0, 0.67, 1] }); t += rest; }
+    }
+    return out;
+  }
+
+  /* The stretches one move of outerMotion() is keyed with. */
+  function keysOf(move, settings) {
+    var k = progressKeys(settings);
+    return move.stops ? restingKeys(k.held[0].c, move.stops) : k[stopsAtEnd(move.prop) ? "held" : "free"];
+  }
+
   /* Progress at u as those keyframes play it. */
   function progressAt(keys, u) {
     var i, k, fn;
@@ -430,24 +460,39 @@
     return c.info.enter != null ? c.info.enter : Math.max(0.25, Math.min(1, 0.75 / (c.info.dur || preset.defaultDuration || 0.8)));
   }
 
-  /* The moves of the whole layer: where each property starts and lands. No times, no easing. */
-  function outerMotion(preset, settings) {
-    var kf = preset.keyframes || {}, tr = kf.tracks || {}, out = [], c = contentsOf(preset);
-    var intensity = Math.max(0.1, Math.min(2.5, Number(settings.intensity) || 1));
-    function add(prop, from, to, spatial) { out.push({ prop: prop, from: from, to: to, spatial: !!spatial }); }
+  /*
+   * How far a layer has to move for the point at focus (percent of the frame)
+   * to end up in the middle at this zoom, without letting its edges show.
+   */
+  function toMiddle(focus, zoom, frame) {
+    return [frame.w, frame.h].map(function (size, i) {
+      var s = zoom[i] / 100, room = Math.max(0, s - 1) * size / 2;
+      return Math.max(-room, Math.min(room, -s * (focus[i] - 50) / 100 * size));
+    });
+  }
+
+  /*
+   * The moves of the whole layer: where each property starts and lands, and in
+   * how many stops. No times, no easing. frame: { w, h, hang } from frameOf().
+   */
+  function outerMotion(preset, settings, frame) {
+    var kf = preset.keyframes || {}, tr = kf.tracks || {}, out = [], c = contentsOf(preset), to;
+    var intensity = Math.max(0.1, Math.min(2.5, Number(settings.intensity) || 1)), hang = (frame && frame.hang) || 0;
+    function add(prop, from, to, spatial, stops) { out.push({ prop: prop, from: from, to: to, spatial: !!spatial, stops: stops || 0 }); }
+    function num(v) { return resolveExprValue(v, settings); }
     /* Full-frame transitions move their own panels; the layer itself stays put. */
     if (c && c.info.full && c.info.mid != null) { return out; }
 
     if (tr.opacity) { add("opacity", tr.opacity.from, tr.opacity.to); }
-    if (tr.scale && !(c && c.info.full)) {
-      add("scale",
-        tr.scale.from.map(function (v) { return resolveExprValue(v, settings); }),
-        tr.scale.to.map(function (v) { return resolveExprValue(v, settings); }));
-    }
-    if ((tr.positionX || tr.positionY) && !(c && c.info.full)) {
+    if (tr.scale && !(c && c.info.full)) { add("scale", tr.scale.from.map(num), tr.scale.to.map(num)); }
+    if (tr.focus && tr.scale) {
+      to = toMiddle(tr.focus.map(num), tr.scale.to.map(num), frame || { w: 1920, h: 1080 });
+      if (Math.abs(to[0]) + Math.abs(to[1]) > 0.5) { add("positionOffset", [0, 0], to, true); }
+    } else if ((tr.positionX || tr.positionY) && !(c && c.info.full)) {
       add("positionOffset",
-        [tr.positionX ? resolveExprValue(tr.positionX.offsetFrom, settings) * intensity : 0, tr.positionY ? resolveExprValue(tr.positionY.offsetFrom, settings) * intensity : 0],
-        [tr.positionX ? resolveExprValue(tr.positionX.offsetTo, settings) * intensity : 0, tr.positionY ? resolveExprValue(tr.positionY.offsetTo, settings) * intensity : 0], true);
+        [tr.positionX ? num(tr.positionX.offsetFrom) * intensity : 0, (tr.positionY ? num(tr.positionY.offsetFrom) * intensity : 0) + hang],
+        [tr.positionX ? num(tr.positionX.offsetTo) * intensity : 0, (tr.positionY ? num(tr.positionY.offsetTo) * intensity : 0) + hang],
+        true, tr.stops ? Math.max(0, Math.min(6, Math.round(num(tr.stops)))) : 0);
     }
     var rxFrom = tr.rotateX ? resolveExprValue(tr.rotateX.from, settings) : Number(settings.tiltX) || 0;
     var rxTo = tr.rotateX ? resolveExprValue(tr.rotateX.to, settings) : 0;
@@ -463,12 +508,12 @@
 
   function stopsAtEnd(prop) { return prop === "opacity" || prop === "blur"; }
 
-  /* The same moves read at u (0-1 of the length), for the preview. */
-  function outerAt(preset, settings, u) {
-    var x = Math.max(0, Math.min(1, u / enterShare(preset))), keys = progressKeys(settings), free = progressAt(keys.free, x), held = progressAt(keys.held, x), p;
+  /* The same moves read at u (0-1 of the length), for the preview. frame: as for outerMotion. */
+  function outerAt(preset, settings, u, frame) {
+    var x = Math.max(0, Math.min(1, u / enterShare(preset))), p;
     var m = { opacity: 1, sx: 1, sy: 1, dx: 0, dy: 0, rx: 0, ry: 0, rz: 0, blur: 0 };
-    outerMotion(preset, settings).forEach(function (t) {
-      p = stopsAtEnd(t.prop) ? held : free;
+    outerMotion(preset, settings, frame).forEach(function (t) {
+      p = progressAt(keysOf(t, settings), x);
       function v(i) { return t.from[i] + (t.to[i] - t.from[i]) * p; }
       var n = typeof t.from === "number" ? t.from + (t.to - t.from) * p : 0;
       if (t.prop === "opacity") { m.opacity = Math.max(0, Math.min(1, n / 100)); }
@@ -488,6 +533,14 @@
     return Math.min(Math.min(W, H) / 1080, 0.92 * W / w, 0.92 * H / h);
   }
 
+  /* Comp pixels per HD pixel of a compiled template. A tall page only has to fit across. */
+  function cardScale(b, comp) { return b.full ? b.sc : fitScale(b.w / b.sc, b.tall ? 1 : b.h / b.sc, comp); }
+
+  /* A frame of w x h at px pixels per HD pixel, for outerMotion(); a tall page (b) hangs into it from the top. */
+  function frameOf(w, h, px, b) {
+    return { w: w / px, h: h / px, hang: b && b.tall ? (b.h / b.sc - h / px) / 2 + 60 : 0 };
+  }
+
   /*
    * The compiled inside of a template: a full frame at the comp's own size, a
    * card at its HD size or, in a comp above HD, enlarged so it stays sharp.
@@ -497,7 +550,7 @@
     if (!c) { return null; }
     var size = partsMod.sizeOf(preset, settings);
     var rows = preset.supportsCsv ? parseChartData(settings.csvData) : [], own = rows.length > 0 && String(settings.csvData).trim() !== preset.defaultCsv;
-    return partsMod.build(preset, settings, { frame: comp, scale: size.full ? 1 : fitScale(size.w, size.h, comp), own: own, rows: rows.length ? rows : parseChartData(preset.defaultCsv) });
+    return partsMod.build(preset, settings, { frame: comp, scale: size.full ? 1 : fitScale(size.w, size.tall ? 1 : size.h, comp), own: own, rows: rows.length ? rows : parseChartData(preset.defaultCsv) });
   }
 
   /* The moment that shows a template best as a still, 0-1 of its length. */
@@ -589,17 +642,18 @@
     /* A transition dropped on a cut starts early, so it covers the screen right there. */
     if (dropOpts.onCut && build && build.mid != null) { startTime = Math.max(0, startTime - build.mid); }
     /* px: comp pixels per HD pixel, for moves; fit: what is left to scale the layer by once the contents are built. */
-    var px = !build ? 1 : (build.full ? build.sc : fitScale(build.w / build.sc, build.h / build.sc, dropOpts.comp));
+    var W = Number(dropOpts.comp && dropOpts.comp.width) || 1920, H = Number(dropOpts.comp && dropOpts.comp.height) || 1080;
+    var px = build ? cardScale(build, dropOpts.comp) : Math.min(W, H) / 1080;
     var fit = !build || build.full ? 1 : Math.round(px / build.sc * 1e4) / 1e4;
     if (build) { delete build.css; }
 
     var enterDur = dur * enterShare(preset);
-    var tracks = outerMotion(preset, settings).map(function (m) {
+    var tracks = outerMotion(preset, settings, frameOf(W, H, px, build)).map(function (m) {
       if (px !== 1 && (m.prop === "positionOffset" || m.prop === "blur")) {
         m = Object.assign({}, m, { from: scaled(m.from, px), to: scaled(m.to, px) });
       }
       /* via: the keys in between, where a spring or an overshoot turns back. */
-      var keys = progressKeys(settings)[stopsAtEnd(m.prop) ? "held" : "free"], n = keys.length;
+      var keys = keysOf(m, settings), n = keys.length;
       function value(p) { return typeof m.from === "number" ? m.from + (m.to - m.from) * p : m.from.map(function (v, i) { return v + (m.to[i] - v) * p; }); }
       function at(u) { return startTime + enterDur * u; }
       var eases = keys.map(function (k) {
@@ -640,6 +694,7 @@
       threeD: use3D,
       dofEnabled: !!settings.dofEnabled,
       autoFloat: !!settings.autoFloat,
+      floatPx: Math.round(floatBy(settings) * px * 100) / 100,
       motionBlur: !!settings.motionBlur,
       shutterAngle: Number(settings.shutterAngle) || 180,
       glassBlur: !!settings.glassBlur,
@@ -923,7 +978,11 @@
     enterShare: enterShare,
     outerMotion: outerMotion,
     outerAt: outerAt,
+    setControl: setControl,
+    floatBy: floatBy,
     fitScale: fitScale,
+    cardScale: cardScale,
+    frameOf: frameOf,
     updatePayload: updatePayload,
     withBrand: withBrand,
     brandPayload: brandPayload,

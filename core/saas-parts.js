@@ -1242,7 +1242,7 @@
     if (!d) { return null; }
     info = d.isSample ? d.base : d.info;
     sz = info.full ? [1920, 1080] : (info.size ? info.size((settings && settings.controls) || {}) : [info.w, info.h]);
-    return { w: Math.round(sz[0]), h: Math.round(sz[1]), full: !!info.full };
+    return { w: Math.round(sz[0]), h: Math.round(sz[1]), full: !!info.full, tall: !!info.tall };
   }
 
   /*
@@ -1275,6 +1275,7 @@
     d.fn.call(kit, kit, kit.c, kit.w, kit.h);
     out = compile(kit, env);
     if (kit.lists) { out.lists = true; }
+    if (info.tall) { out.tall = true; }
     return out;
   }
 

@@ -293,7 +293,7 @@
         k.box(bx, yt, bw, bh, { f: total ? "primary" : (up ? "success" : "danger"), r: 6, an: { growY: [a, a + 0.26, total || up ? "b" : "t"] } });
         k.text(total ? "$" + P.short(hi[i]) + "K" : (up ? "+" : "-") + "$" + P.short(Math.abs(v[i])) + "K", bx + bw / 2, yt - 22, 20, { w: 700, al: "c", mw: step, an: { rise: [a + 0.12, a + 0.3, 12] }, n: "Value" });
         k.text(r.label, bx + bw / 2, y + ch + 30, 17, { c: "muted", al: "c", mw: step - 6, an: { fade: [a, a + 0.2] }, n: "Label" });
-        if (i < n - 1) { k.line(bx + bw, total ? yt : (up ? yt : yt + bh), bx + step, total ? yt : (up ? yt : yt + bh), { s: "muted/70", sw: 2, dash: [6, 5], an: { fade: [a + 0.2, a + 0.32] } }); }
+        if (i < n - 1 && c.showLine !== false) { k.line(bx + bw, total ? yt : (up ? yt : yt + bh), bx + step, total ? yt : (up ? yt : yt + bh), { s: "muted/70", sw: 2, dash: [6, 5], an: { fade: [a + 0.2, a + 0.32] } }); }
       });
     });
   });

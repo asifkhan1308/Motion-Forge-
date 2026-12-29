@@ -202,8 +202,8 @@
     var b = contentsFor(preset, settings, frame), s, hd;
 
     if (b.full) { s = w / b.w; }
-    else if (comp) { s = MF.saas.fitScale(b.w / b.sc, b.h / b.sc, comp) / b.sc * w / comp.width; }
-    else { s = Math.min(w * 0.9 / b.w, h * 0.86 / b.h, w / 560 / b.sc); }
+    else if (comp) { s = MF.saas.cardScale(b, comp) / b.sc * w / comp.width; }
+    else { s = Math.min(w * 0.9 / b.w, b.tall ? 9 : h * 0.86 / b.h, w / 560 / b.sc); }
     hd = s * b.sc; /* canvas pixels per HD pixel, which moves are measured in */
 
     /* Transitions and overlays are shown on top of a sample shot, the way they are used. */
@@ -213,10 +213,12 @@
     c.save();
     c.translate(w / 2, h / 2);
     var alpha = 1, blur = 0;
-    (opts.mods || []).concat([{ preset: preset, settings: settings, u: t / b.dur }]).forEach(function (e) {
-      var m = MF.saas.outerAt(e.preset, e.settings, e.u);
-      c.translate(m.dx * hd, m.dy * hd);
-      if (e.settings.autoFloat) { c.translate(0, Math.sin(tSec * 2.6) * h * 0.02); }
+    /* A modifier on this layer measures its moves in the comp's own size, the template in its card's. */
+    var compHd = comp ? w / comp.width * Math.min(comp.width, comp.height) / 1080 : hd;
+    (opts.mods || []).map(function (e) { return { e: e, hd: compHd }; }).concat([{ e: { preset: preset, settings: settings, u: t / b.dur }, hd: hd, b: b }]).forEach(function (it) {
+      var e = it.e, px = it.hd, m = MF.saas.outerAt(e.preset, e.settings, e.u, MF.saas.frameOf(w, h, px, it.b));
+      c.translate(m.dx * px, m.dy * px);
+      if (e.settings.autoFloat) { c.translate(0, Math.sin(tSec * 2.6) * MF.saas.floatBy(e.settings) * px); }
       applyTilt(c, 0, 0, m.rx, m.ry, m.sx, m.sy, m.rz);
       alpha *= m.opacity; blur += m.blur;
     });

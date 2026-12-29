@@ -104,6 +104,12 @@ function makeAE(kind = KIND, opts = {}) {
       p.keys[i - 1].inEase = a; p.keys[i - 1].outEase = b;
     };
     p.setInterpolationTypeAtKey = (i, a, b) => { p.keys[i - 1].inType = a; p.keys[i - 1].outType = b; };
+    /* Like After Effects: a path's direction at a key, only where a value is a place in the comp. */
+    if (opts.spatial) {
+      p.tangents = {};
+      p.keyInSpatialTangent = (i) => p.tangents[p.keys[i - 1].t] || p.keys[i - 1].v.map(() => 0);
+      p.setSpatialTangentsAtKey = (i, a, b) => { assert.equal(a.length, b.length); p.tangents[p.keys[i - 1].t] = a; };
+    }
     /* Like After Effects: removing the last keyframe leaves the property holding that keyframe's value. */
     p.removeKey = (i) => { const [k] = p.keys.splice(i - 1, 1); if (!p.keys.length && k) p.staticValue = k.v; };
     p.setValueAtTime = (t, v) => {

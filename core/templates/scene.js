@@ -74,6 +74,49 @@
       k.lineChart(70, 290, w - 140, h - 374, [22, 34, 30, 48, 44, 62, 70, 92], { at: -1, len: 0.5, min: 0 });
     });
   });
+  /* A page longer than the frame, for scrolling. */
+  S("page", { w: 1240, h: 2300, tall: true, card: { r: 20 } }, function (k, c, w, h) {
+    var m = 72, cw = (w - m * 2 - 48) / 3;
+    k.g("Menu", null, function () {
+      k.icon("spark", m + 14, 62, 32, { c: "primary" });
+      k.text("Acme", m + 44, 62, 27, { w: 700, n: "Brand" });
+      ["Product", "Pricing", "Docs"].forEach(function (s, i) { k.text(s, 470 + i * 128, 62, 20, { c: "muted", n: s }); });
+      k.button("Start free", w - m - 156, 35, 156, 54, { f: "primary", c: "on", sz: 19 });
+    });
+    k.g("Hero", null, function () {
+      k.pill("New: automations", w / 2, 176, 19, { al: "c", f: "primary/18", c: "text" });
+      k.title("Launch updates your customers notice", w / 2, 306, 940, 82, { al: "c", max: 2 });
+      k.text("Plan, build and announce from one place.", w / 2, 434, 26, { al: "c", c: "muted", n: "Line" });
+      k.button("Start free", w / 2 - 206, 480, 196, 64, { f: "primary", c: "on", sz: 21 });
+      k.button("See a demo", w / 2 + 10, 480, 196, 64, { f: "raised2", c: "text", sz: 21 });
+    });
+    k.g("Screenshot frame", null, function () { k.box(m, 604, w - m * 2, 640, { f: "raised", s: "line", sw: 1.5, r: 18 }); });
+    app(k, m + 16, 620, w - m * 2 - 32, 608, 0.74);
+    k.g("Features", null, function () {
+      k.text("Why teams switch", w / 2, 1332, 42, { w: 700, al: "c", n: "Section title" });
+      [["bolt", "Fast to set up", "Import in one click"], ["users", "Made for teams", "Roles and approvals"], ["shield", "Safe by default", "Checked every night"]].forEach(function (f, i) {
+        var x = m + i * (cw + 24);
+        k.box(x, 1394, cw, 212, { f: "raised", s: "line", sw: 1.5, r: 16 });
+        k.box(x + 26, 1420, 54, 54, { f: "primary/20", r: 14 });
+        k.icon(f[0], x + 53, 1447, 28, { c: "primary" });
+        k.text(f[1], x + 26, 1514, 23, { w: 700, mw: cw - 52, n: f[1] });
+        k.text(f[2], x + 26, 1558, 19, { c: "muted", mw: cw - 52, n: f[2] });
+      });
+    });
+    k.g("Quote", null, function () {
+      k.box(m, 1666, w - m * 2, 226, { f: "primary/12", s: "primary/40", sw: 1.5, r: 18 });
+      k.stars(m + 40, 1716, 26, 5);
+      k.title("\u201CWe shipped twice as often in the first month.\u201D", m + 40, 1776, w - m * 2 - 80, 34, { max: 1 });
+      k.avatar(m + 62, 1842, 22, 1);
+      k.text("Maya Lin, Head of Product", m + 100, 1842, 19, { c: "muted", n: "Name" });
+    });
+    k.g("Last call", null, function () {
+      k.box(m, 1952, w - m * 2, 236, { f: "primary", r: 18 });
+      k.title("Ready when you are", w / 2, 2024, 800, 50, { al: "c", c: "on" });
+      k.button("Start free today", w / 2 - 130, 2084, 260, 66, { f: "white", c: "ink", sz: 22 });
+    });
+    k.g("Footer", null, function () { k.text("Acme \u00B7 Privacy \u00B7 Terms \u00B7 Status", w / 2, 2244, 18, { al: "c", c: "faint", n: "Links" }); });
+  });
   S("words", { w: 1500, h: 320, card: null }, function (k, c, w, h) {
     k.g("Headline", null, function () { k.title(c.headline || "Your text layer", w / 2, h / 2, w, 150, { al: "c" }); });
   });
@@ -83,7 +126,7 @@
   D("ui-isometric-float", { sample: "card", dur: 1, best: "Giving a flat screenshot depth while it enters.", tip: "Works on the layer you have selected. Pitch and Yaw set the lean; the layer switches to 3D by itself." });
   D("type-blur-sharp", { sample: "words", dur: 0.9, best: "Headlines and logos that should arrive softly.", tip: "Select your text layer first. Blur Amount is where it starts, Start Scale adds a slight push." });
   D("cam-auto-zoom", { sample: "scene-a", dur: 1.1, best: "Guiding eyes to one corner of a screen recording.", tip: "Focus X and Y say which point ends up in the middle, in percent of the frame. Apply it to the recording layer." });
-  D("cam-parallax-scroll", { sample: "scene-a", dur: 1.6, best: "Scrolling a long page screenshot.", tip: "Scroll Distance is how far it travels. With more than one stop it pauses on the way, so people can read." });
+  D("cam-parallax-scroll", { sample: "page", dur: 3.6, best: "Scrolling a long page screenshot.", tip: "Scroll Distance is how far it travels. With more than one stop it pauses on the way, so people can read." });
   D("cam-rack-focus", { sample: "words", dur: 0.9, best: "Bringing one element into focus after another.", tip: "Apply it to the layer that should become sharp. Put the same preset, reversed, on the one that should not." });
   D("cam-flyover-orbit", { sample: "card", dur: 1.4, best: "A sweeping first look at a dashboard.", tip: "Select a flat screenshot or a MotionForge card. Start it on the cut for a stronger entrance." });
   D("cam-crop-zoom", { sample: "scene-a", dur: 0.9, best: "A quick push-in on something that just changed.", tip: "Keep Zoom under 150% on 1080p recordings so text stays sharp." });

@@ -699,7 +699,7 @@
       comp: (name) => project.items.find((i) => i.kind === "comp" && i.name === name),
       globals: {
         app: guard(app, "Application"), CompItem, FolderItem, FootageItem, AVLayer, TextLayer, ShapeLayer, CameraLayer, LightLayer, SolidSource, ImportOptions, ImportAsType: { PROJECT: 1, COMP: 2, FOOTAGE: 3 }, File,
-        KeyframeEase, Shape, MarkerValue, MaskMode: MM, ParagraphJustification: PJ, PropertyType: PT, PropertyValueType: VT, KeyframeInterpolationType: KIT, BlendingMode: { NORMAL: 5212, SCREEN: 5220, ADD: 5216, LIGHTEN: 5221, OVERLAY: 5228 }
+        KeyframeEase, Shape, MarkerValue, MaskMode: MM, ParagraphJustification: PJ, PropertyType: PT, PropertyValueType: VT, KeyframeInterpolationType: KIT, BlendingMode: { NORMAL: 5212, SCREEN: 5220, ADD: 5216, LIGHTEN: 5221, MULTIPLY: 5215, OVERLAY: 5228 }
       }
     };
   }

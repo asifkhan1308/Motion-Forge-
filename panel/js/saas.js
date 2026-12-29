@@ -1308,14 +1308,19 @@
         body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [antChk, "Dip back a little before it moves"]));
 
       } else if (state.inspectorTab === "style") {
+        /* Some templates have a control of their own for tilt and corners: this is that control. */
+        var styleTo = function (key, v) {
+          if (st.controls && key in st.controls) { S.setControl(st, key, v); } else { st[key] = v; }
+          onSettingChange();
+        };
         body.appendChild(MF.ui.slider({ id: "saas-tx", label: "Pitch (X)", min: -35, max: 35, step: 1, decimals: 0, unit: "°", value: st.tiltX || 0,
-          onInput: function (v) { st.tiltX = v; if (st.controls && "tiltX" in st.controls) { st.controls.tiltX = v; } onSettingChange(); } }));
+          onInput: function (v) { styleTo("tiltX", v); } }));
         body.appendChild(MF.ui.slider({ id: "saas-ty", label: "Yaw (Y)", min: -35, max: 35, step: 1, decimals: 0, unit: "°", value: st.tiltY || 0,
-          onInput: function (v) { st.tiltY = v; if (st.controls && "tiltY" in st.controls) { st.controls.tiltY = v; } onSettingChange(); } }));
+          onInput: function (v) { styleTo("tiltY", v); } }));
         body.appendChild(MF.ui.slider({ id: "saas-rz", label: "Rotate Z", min: -30, max: 30, step: 1, decimals: 0, unit: "°", value: st.rotateZ || 0,
           onInput: function (v) { st.rotateZ = v; onSettingChange(); } }));
         body.appendChild(MF.ui.slider({ id: "saas-rad", label: "Radius", min: 0, max: 32, step: 1, decimals: 0, unit: "px", value: st.borderRadius != null ? st.borderRadius : 14,
-          onInput: function (v) { st.borderRadius = v; if (st.controls && "borderRadius" in st.controls) { st.controls.borderRadius = v; } onSettingChange(); } }));
+          onInput: function (v) { styleTo("borderRadius", v); } }));
         body.appendChild(MF.ui.slider({ id: "saas-bw", label: "Border", min: 0.5, max: 4, step: 0.5, decimals: 1, unit: "px", value: st.borderWidth || 1,
           onInput: function (v) { st.borderWidth = v; onSettingChange(); } }));
         body.appendChild(MF.ui.slider({ id: "saas-sh", label: "Shadow", min: 0, max: 48, step: 2, decimals: 0, unit: "px", value: st.shadowSoftness != null ? st.shadowSoftness : 24,
@@ -1333,6 +1338,7 @@
           el("option", { value: "normal", text: "Normal" }),
           el("option", { value: "screen", text: "Screen" }),
           el("option", { value: "lighten", text: "Lighten" }),
+          el("option", { value: "multiply", text: "Multiply" }),
           el("option", { value: "overlay", text: "Overlay" })
         ]);
         blendSel.value = st.blendMode || "normal";

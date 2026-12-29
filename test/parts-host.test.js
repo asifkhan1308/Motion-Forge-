@@ -1,15 +1,14 @@
 /*
- * Template contents in After Effects: every SaaS Kit template is applied
- * through the real host scripts (CEP and UXP) to the strict simulator in
- * ae-sim.js, and what After Effects would show at several moments is compared
- * with what the panel's preview reads from the same build.
+ * How SaaS Kit templates behave in After Effects once they are in the comp:
+ * updating, copying, clearing, sequencing, brand colours, loops and exports.
+ * parts-helpers.js explains the setup; parts-every-*.test.js go through every
+ * template.
  */
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const vm = require("node:vm");
 
 const Sim = require("./ae-sim.js");
 const S = require("../core/saas.js");
@@ -18,146 +17,7 @@ const ST = require("../core/selftest.js");
 const E = require("../core/ae-export.js");
 const MM = require("../core/mixed-media.js");
 const selfTestDeps = require("./selftest-deps.js");
-
-const HOST = fs.readFileSync(path.join(__dirname, "../host/hostscript.jsx"), "utf8");
-const UXP = fs.readFileSync(path.join(__dirname, "../host/aehost.js"), "utf8");
-const FONTS = ["PlusJakartaSans-Medium", "PlusJakartaSans-Bold", "PlusJakartaSans-SemiBold", "PlusJakartaSans-ExtraBold", "PlusJakartaSans-Regular", "JetBrainsMono-Regular", "JetBrainsMono-Medium", "JetBrainsMono-Bold", "DMSans-Regular", "DMSans-Medium", "DMSans-SemiBold", "DMSans-Bold", "DMSans-ExtraBold"];
-
-function open(kind, opts) {
-  const sim = Sim.create(Object.assign({ fonts: FONTS }, opts)), ctx = Object.assign({}, sim.globals);
-  vm.createContext(ctx);
-  if (kind === "uxp") {
-    ctx.module = { exports: {} };
-    ctx.require = () => { throw new Error("no aftereffects module in tests"); };
-    vm.runInContext(UXP, ctx);
-  } else { vm.runInContext(HOST, ctx); }
-  const raw = (fn, args) => (kind === "uxp"
-    ? JSON.parse(JSON.stringify(ctx.module.exports[fn](JSON.parse(JSON.stringify(args || {})))))
-    : JSON.parse(ctx[fn](encodeURIComponent(JSON.stringify(args || {})))));
-  const call = (fn, args) => {
-    const r = raw(fn, args);
-    assert.equal(r.ok, true, fn + ": " + r.error);
-    assert.equal(sim.project.undo, 0, fn + " closes its undo group");
-    return r.data;
-  };
-  return { kind, sim, raw, call, get main() { return sim.active; } };
-}
-
-const settingsOf = (p, patch) => Object.assign(S.defaultSettings(p), patch || {});
-function payload(h, id, patch, opts) {
-  const p = S.getPreset(id);
-  assert.ok(p, id);
-  return S.buildApplyPayload(p, settingsOf(p, patch), Object.assign({ mode: "component", startTime: 0, comp: h.main }, opts));
-}
-const precomps = (h) => h.sim.project.items.filter((i) => i.kind === "comp" && i !== h.main);
-const close = (a, b, eps, what) => {
-  const x = Array.isArray(a) ? a : [a], y = Array.isArray(b) ? b : [b];
-  y.forEach((v, i) => assert.ok(Math.abs(x[i] - v) <= eps, what + ": After Effects " + JSON.stringify(a) + ", preview " + JSON.stringify(b)));
-};
-
-/* Compares one built layer with its compiled part at time t. */
-function compareLayer(L, l, comp, b, t, where) {
-  const at = (tr) => P.at(tr, t, t), read = (...m) => Sim.evaluate(L.find(...m), t);
-  const child = (n, m) => n.kids.find((k) => k.match === m), val = (n, m) => Sim.evaluate(child(n, m), t);
-  const k = l.k || {}, X = "ADBE Transform Group";
-  if (l.t === "t") {
-    const a = l.a == null ? 1 : l.a, cx = comp.width / 2 + l.px, cy = comp.height / 2 + l.py, move = k.p ? at(k.p) : [0, 0];
-    close(read(X, "ADBE Position").slice(0, 2), [cx + move[0], cy + move[1]], 0.06, where + " position");
-    close(read(X, "ADBE Scale").slice(0, 2), k.s ? at(k.s) : [100, 100], 0.15, where + " scale");
-    close(read(X, "ADBE Rotate Z"), k.r ? at(k.r) : 0, 0.05, where + " rotation");
-    close(read(X, "ADBE Opacity"), (k.o ? at(k.o) : 100) * a, 0.2, where + " opacity");
-    if (!l.like) { assert.equal(read("ADBE Text Properties", "ADBE Text Document").text, P.wordsAt(l, t, t), where + " words"); }
-    const anims = L.find("ADBE Text Properties", "ADBE Text Animators").kids, fx = (l.fx || []).filter((f) => !/count|type/.test(f.d));
-    assert.equal(anims.length, fx.length, where + " animators");
-    fx.forEach((f, i) => {
-      const u = f.t1 > f.t0 ? Math.min(1, Math.max(0, (t - f.t0) / (f.t1 - f.t0))) : 1, props = child(anims[i], "ADBE Text Animator Properties"), sel = child(anims[i], "ADBE Text Selectors").kids[0];
-      if (f.d === "in") { close(val(sel, "ADBE Text Percent Offset"), -100 + 200 * u, 0.01, where + " reveal"); }
-      if (f.d === "out") { close(val(sel, "ADBE Text Percent Offset"), 100 - 200 * u, 0.01, where + " leave"); }
-      if (f.d === "sweep") { const v = f.lp && t > f.t1 ? ((t - f.t0) / (f.t1 - f.t0)) % 1 : u; close(val(sel, "ADBE Text Percent Offset"), -f.wd + (100 + f.wd) * v, 0.01, where + " shine"); }
-      if (f.d === "track") { close(val(props, "ADBE Text Tracking Amount"), f.from * Math.pow(1 - u, 3), 1.2, where + " spacing"); }
-    });
-  } else {
-    const root = L.find("ADBE Root Vectors Group").kids;
-    assert.equal(root.length, l.g.length, where + " groups");
-    const sameMove = (tg, e, w) => {
-      const q = e.k || {}, mv = q.p ? at(q.p) : [0, 0];
-      close(val(tg, "ADBE Vector Position"), [(e.px || 0) + mv[0], (e.py || 0) + mv[1]], 0.06, w + " position");
-      close(val(tg, "ADBE Vector Anchor"), [e.px || 0, e.py || 0], 1e-6, w + " anchor");
-      close(val(tg, "ADBE Vector Scale"), q.s ? at(q.s) : [100, 100], 0.15, w + " scale");
-      close(val(tg, "ADBE Vector Rotation"), q.r ? at(q.r) : 0, 0.05, w + " rotation");
-      close(val(tg, "ADBE Vector Group Opacity"), q.o ? at(q.o) : 100, 0.2, w + " opacity");
-    };
-    l.g.forEach((g, gi) => {
-      const vg = root[l.g.length - 1 - gi], inner = child(vg, "ADBE Vectors Group"), gw = where + " / " + g.n;
-      assert.equal(vg.name, g.n);
-      sameMove(child(vg, "ADBE Vector Transform Group"), g, gw);
-      g.i.forEach((it, ii) => {
-        const sub = inner.kids[g.i.length - 1 - ii], alone = sub.match !== "ADBE Vector Group", body = alone ? inner : child(sub, "ADBE Vectors Group"), q = it.k || {}, w = gw + " #" + ii;
-        if (!alone) { sameMove(child(sub, "ADBE Vector Transform Group"), Object.assign({ px: 0, py: 0 }, it), w); }
-        else { assert.ok(!q.p && !q.s && !q.r && !q.o, w + " moves but has no group of its own"); }
-        const trim = child(body, "ADBE Vector Filter - Trim");
-        if (q.te || q.ts || it.tr) {
-          close(val(trim, "ADBE Vector Trim End"), q.te ? at(q.te) : (it.tr ? it.tr[1] : 100), 0.2, w + " drawn to");
-          close(val(trim, "ADBE Vector Trim Start"), q.ts ? at(q.ts) : (it.tr ? it.tr[0] : 0), 0.2, w + " drawn from");
-        } else { assert.ok(!trim, w + " trim"); }
-        assert.equal(body.kids.filter((n) => /Shape - /.test(n.match)).length, it.q.length, w + " paths");
-        assert.equal(!!child(body, "ADBE Vector Graphic - Fill"), !!it.f, w + " fill");
-        assert.equal(!!child(body, "ADBE Vector Graphic - Stroke"), !!it.st, w + " line");
-        assert.equal(body.kids.filter((n) => /Repeater/.test(n.match)).length, it.rp ? it.rp.filter((r) => r[0] > 1).length : 0, w + " copies");
-        if (it.f) { close(val(child(body, "ADBE Vector Graphic - Fill"), "ADBE Vector Fill Color").slice(0, 3), it.f.slice(0, 3), 6e-4, w + " colour"); close(val(child(body, "ADBE Vector Graphic - Fill"), "ADBE Vector Fill Opacity"), it.f[3] * 100, 1e-6, w + " strength"); }
-      });
-    });
-  }
-  if (l.ck) {
-    const m = L.find("ADBE Mask Parade").kids.find((x) => x.name === "Window"), v = Sim.evaluate(m.kids[0], t).vertices, dx = l.t === "t" ? l.x : 0, dy = l.t === "t" ? l.y : 0, q = at(l.ck);
-    close([v[0][0] + dx, v[0][1] + dy, v[2][0] + dx, v[2][1] + dy], [q[0], q[1], Math.max(q[0], q[2]), Math.max(q[1], q[3])], 2.5, where + " window");
-  }
-}
-
-function compare(h, pay, comp) {
-  const b = pay.build;
-  assert.equal(comp.list.length, b.layers.length, pay.presetId + " layers");
-  [0, 0.04, 0.11, 0.18, 0.27, 0.36, 0.45, 0.52, 0.63, 0.74, 0.88, 1, 1.4].forEach((u) => {
-    if (b.mid != null && u > 1) { return; }
-    b.layers.forEach((l, i) => {
-      const L = comp.list[b.layers.length - 1 - i];
-      assert.equal(L.name, l.n);
-      compareLayer(L, l, comp, b, u * b.dur, pay.presetId + " / " + l.n + " at " + (u * b.dur).toFixed(2) + " s");
-    });
-  });
-}
-
-const BUILT = S.PRESETS.filter((p) => p.type !== "modifier");
-
-for (const kind of ["cep", "uxp"]) {
-  test(kind + ": every template builds, and moves in After Effects exactly like its preview", () => {
-    BUILT.forEach((p) => {
-      const h = open(kind), pay = payload(h, p.id, { motionBlur: true });
-      assert.ok(pay.build, p.id + " has contents");
-      const r = h.call("mfApplySaasPreset", pay), pre = precomps(h);
-      assert.equal(pre.length, 1, p.id);
-      assert.deepEqual(r.missingFonts, [], p.id);
-      assert.equal(h.main.list.length, 1);
-      assert.equal(h.main.list[0].name, "MF · " + p.name);
-      assert.equal(pre[0].parentFolder.name, "MotionForge Templates");
-      assert.equal(new Set(pre[0].list.map((L) => L.name)).size, pre[0].list.length, p.id + ": layer names are unique");
-      if (kind === "cep") { compare(h, pay, pre[0]); }
-    });
-  });
-}
-
-test("templates hold in a vertical, a square and a 4K comp: cards stay inside, full frames fill it", () => {
-  [[1080, 1920], [1080, 1080], [3840, 2160]].forEach(([width, height]) => {
-    BUILT.forEach((p) => {
-      const h = open("cep", { comp: { width, height } }), pay = payload(h, p.id);
-      h.call("mfApplySaasPreset", pay);
-      const pre = precomps(h)[0], b = pay.build, scale = Sim.evaluate(h.main.list[0].find("ADBE Transform Group", "ADBE Scale"), 60)[0] / 100;
-      if (b.full) { assert.deepEqual([pre.width, pre.height, scale], [width, height, 1], p.id); return; }
-      assert.ok(b.w * scale <= width * 0.921 && b.h * scale <= height * 0.921, p.id + " fits " + width + "x" + height);
-      assert.ok(scale <= 1.0001, p.id + " is never enlarged, so its shapes stay sharp");
-    });
-  });
-});
+const { HOST, FONTS, BUILT, open, settingsOf, payload, precomps, close, compare, runScript, kitOf } = require("./parts-helpers.js");
 
 test("contents that move in a 4K comp still match their preview", () => {
   ["ui-browser-pop", "data-kpi-counter", "type-word-mask", "tr-glass-wipe", "bg-mesh-aura", "micro-cursor-click"].forEach((id) => {
@@ -168,12 +28,12 @@ test("contents that move in a 4K comp still match their preview", () => {
 });
 
 test("the whole layer arrives like the preview says, from the drop time", () => {
-  ["ui-browser-pop", "ui-modal-sheet", "data-toast-stack", "cta-launch-card"].forEach((id) => {
+  ["ui-browser-pop", "ui-modal-sheet", "data-toast-stack", "cta-launch-card", "cam-parallax-scroll"].forEach((id) => {
     const h = open("cep"), p = S.getPreset(id), st = settingsOf(p), pay = S.buildApplyPayload(p, st, { mode: "component", startTime: 2, comp: h.main });
     h.call("mfApplySaasPreset", pay);
     const L = h.main.list[0], T = (m, t) => Sim.evaluate(L.find("ADBE Transform Group", m), t), dur = S.effectiveDuration(p, st);
     [0.02, 0.1, 0.2, 0.35, 0.6, 1].forEach((u) => {
-      const m = S.outerAt(p, st, u), t = 2 + u * dur;
+      const px = S.cardScale(pay.build, h.main), m = S.outerAt(p, st, u, S.frameOf(1920, 1080, px, pay.build)), t = 2 + u * dur;
       close(T("ADBE Opacity", t), m.opacity * 100, 0.6, id + " opacity");
       close(T("ADBE Scale", t).slice(0, 2), [m.sx * 100, m.sy * 100], 0.6, id + " scale");
       close(T("ADBE Position", t).slice(0, 2), [960 + m.dx, 540 + m.dy], 0.6, id + " position");
@@ -335,6 +195,22 @@ test("modifiers work from the size and opacity a layer has", () => {
   });
 });
 
+test("camera moves take your layer where the preview shows, in any size of comp", () => {
+  [[1920, 1080], [1080, 1920], [3840, 2160]].forEach(([width, height]) => {
+    ["cam-auto-zoom", "cam-crop-zoom", "cam-ken-burns", "cam-parallax-scroll", "ui-isometric-float"].forEach((id) => {
+      const h = open("cep", { comp: { width, height } }), mine = h.main.api.layers.addText("Mine"), T = mine.property("ADBE Transform Group"), p = S.getPreset(id), px = Math.min(width, height) / 1080;
+      const st = settingsOf(p, { autoFloat: false }), home = T.property("ADBE Position").value.slice(0, 2);
+      h.call("mfApplySaasPreset", S.buildApplyPayload(p, st, { mode: "modifier", startTime: 1, targetLayerIndex: 1, comp: h.main }));
+      const dur = S.effectiveDuration(p, st);
+      [0, 0.12, 0.3, 0.45, 0.7, 1].forEach((u) => {
+        const m = S.outerAt(p, st, u, { w: width / px, h: height / px });
+        close(T.property("ADBE Position").valueAtTime(1 + u * dur, false).slice(0, 2), [home[0] + m.dx * px, home[1] + m.dy * px], 1.2 * px, id + " position at " + u);
+        close(T.property("ADBE Scale").valueAtTime(1 + u * dur, false).slice(0, 2), [m.sx * 100, m.sy * 100], 0.5, id + " scale at " + u);
+      });
+    });
+  });
+});
+
 test("a background goes behind your layers, but above a backdrop that would hide it", () => {
   const h = open("cep");
   h.main.api.layers.addSolid([0, 0, 0], "Backdrop", 1920, 1080, 1, 12).locked = true;
@@ -473,7 +349,7 @@ for (const kind of ["cep", "uxp"]) {
     const mine = h.main.api.layers.addText("Mine"), at = () => mine.property("ADBE Transform Group").property("ADBE Position");
     const float = S.getPreset("ui-isometric-float"), fst = settingsOf(float, { autoFloat: true });
     const one = h.call("mfApplySaasPreset", S.buildApplyPayload(float, fst, { mode: "modifier", startTime: 0, targetLayerIndex: 1, comp: h.main }));
-    close(at().valueAtTime(5, false).slice(0, 2), [960, 540 + Math.sin(5 * 2.6) * 1080 * 0.02], 0.01, "your layer floats");
+    close(at().valueAtTime(5, false).slice(0, 2), [960, 540 + Math.sin(5 * 2.6) * fst.controls.floatAmp], 0.01, "your layer floats by its Float Distance");
     h.call("mfRemoveSaasLayer", { instanceId: one.instance.instanceId });
     assert.equal(at().expression, "");
     assert.deepEqual(at().value.slice(0, 2), [960, 540]);
@@ -535,37 +411,6 @@ test("syncing the brand rebuilds the templates of the open comp in one undo step
 });
 
 /* ---------- Exported projects ---------- */
-
-function runScript(text, opts) {
-  const sim = Sim.create(Object.assign({ fonts: FONTS, comp: false }, opts)), alerts = [], ctx = Object.assign({ alert: (m) => alerts.push(m) }, sim.globals);
-  vm.createContext(ctx);
-  /* ExtendScript has none of these. */
-  vm.runInContext("JSON = undefined; ['map', 'forEach', 'filter', 'some', 'every', 'reduce', 'indexOf'].forEach(function (k) { delete Array.prototype[k]; });", ctx);
-  vm.runInContext(text, ctx);
-  assert.equal(sim.project.undo, 0, "closes its undo group");
-  return { sim, alerts };
-}
-const kitOf = (items, more) => Object.assign({ compName: "Launch film", width: 1920, height: 1080, fps: 30, duration: 20, brand: S.defaultBrandTheme(), items }, more);
-
-test("an exported project script builds every template like its preview, without the panel", () => {
-  const h = open("cep");
-  for (let i = 0; i < BUILT.length; i += 30) {
-    const some = BUILT.slice(i, i + 30), items = some.map((p, k) => payload(h, p.id, null, { startTime: k * 0.5 }));
-    const { sim, alerts } = runScript(E.generateAeProjectScript(kitOf(items)));
-    assert.deepEqual(alerts, []);
-    const kit = sim.comp("Launch film");
-    assert.equal(kit.list.length, some.length + 2);
-    assert.equal(kit.list[0].name, "CONTROLS");
-    assert.equal(kit.list[kit.list.length - 1].name, "MF · Studio Backdrop");
-    assert.equal(sim.project.saved, true, "asks where to save");
-    items.forEach((pay) => {
-      const L = kit.list.find((x) => x.name === "MF · " + pay.presetName);
-      assert.equal(L.start, pay.startTime);
-      assert.equal(L.source.parentFolder.name, "MotionForge Templates");
-      if (i === 0) { compare(h, pay, L.source); } else { assert.equal(L.source.list.length, pay.build.layers.length, pay.presetId); }
-    });
-  }
-});
 
 test("an exported project keeps its switches: transparency, modifiers, end times, missing fonts", () => {
   const h = open("cep"), mod = S.getPreset("ui-isometric-float");
