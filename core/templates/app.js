@@ -110,7 +110,7 @@
     k.g("Clock", { rise: [0.06, 0.24, 20] }, function () { k.icon("lock", s.cx, s.y + 96, 24, { c: "white" }); k.text("Tuesday, 14 May", s.cx, s.y + 138, 20, { w: 600, al: "c", c: "white/85", n: "Date" }); k.text(c.clock, s.cx, s.y + 200, 92, { w: 700, al: "c", c: "white", mw: 330, n: "Time" }); });
     k.layer("Notifications", { shadow: 1, theme: "dark" });
     [["calendar", "Standup in 10 minutes", "Weekly sync with the design team", "cal", "warning", 0.24], ["chat", "Maya Lin", "The demo went really well!", "chat", "success", 0.4]].forEach(function (n, i) {
-      k.g("Notification " + (i + 1), { drop: [n[5], n[5] + 0.18, 60], move: [[n[5], 0, -60, E.OUT], [n[5] + 0.18, 0, 0, E.EVEN], [0.56 - (i ? 0 : 0.16), 0, 0, E.INOUT], [0.7 - (i ? 0 : 0.16), 0, 0]] }, function () {
+      k.g("Notification " + (i + 1), { drop: [n[5], n[5] + 0.18, 60] }, function () {
         var y = s.y + 478 + (1 - i) * 98;
         k.box(s.x + 16, y, s.w - 32, 86, { f: "#262A38", r: 22 }); k.box(s.x + 32, y + 21, 44, 44, { f: n[4], r: 12 }); k.icon(n[3], s.x + 54, y + 43, 24, { c: "white" });
         k.text(n[1], s.x + 90, y + 32, 16.5, { w: 700, c: "white", mw: 220, n: "Title" }); k.text(n[2], s.x + 90, y + 56, 15, { c: "white/75", mw: 262, n: "Message" }); k.text((14 - i * 6) + " min", s.x + s.w - 32, y + 32, 13.5, { c: "white/55", al: "r", n: "Age" });
