@@ -63,7 +63,7 @@
   }, function (k, c, w, h) {
     var words = String(c.wordsList || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 5), size = 128, pre = String(c.prefixText || "").trim(), pw, ww, x, step, total;
     if (!words.length) { words = ["faster"]; }
-    function wd(s) { return P.textWidth(s, size, 800); }
+    function wd(s) { return k.width(s, size, { w: 800 }); }
     pw = pre ? wd(pre) + size * 0.3 : 0; ww = Math.max.apply(null, words.map(wd)); total = pw + ww;
     if (total > w) { size *= w / total; pw = pre ? wd(pre) + size * 0.3 : 0; ww = Math.max.apply(null, words.map(wd)); total = pw + ww; }
     x = w / 2 - total / 2; step = 0.96 / words.length;
@@ -96,7 +96,7 @@
     best: "Making one phrase in a sentence impossible to miss.",
     tip: "The last two words get the marker. Marker Height goes from an underline to a full block."
   }, function (k, c, w, h) {
-    var parts = tail(c.headline, 2), size = 118, tw = P.textWidth(parts[0] ? parts[0] + " " : "", size, 800), mw = P.textWidth(parts[1], size, 800), s = Math.min(1, w / (tw + mw + 30)), x, bh, full;
+    var parts = tail(c.headline, 2), size = 118, tw = k.width(parts[0] ? parts[0] + " " : "", size, { w: 800 }), mw = k.width(parts[1], size, { w: 800 }), s = Math.min(1, w / (tw + mw + 30)), x, bh, full;
     size *= s; tw *= s; mw *= s; x = w / 2 - (tw + mw) / 2;
     bh = size * 1.16 * Math.max(8, Math.min(100, Number(c.barHeight) || 45)) / 100; full = (Number(c.barHeight) || 45) > 70;
     k.g("Marker", { growX: [0.32, 0.72, "l"] }, function () {
@@ -176,7 +176,7 @@
     tip: "Match the length to your voice-over with Duration. For long scripts, use one copy per sentence."
   }, function (k, c, w, h) {
     var words = String(c.headline).trim().split(/\s+/).slice(0, 9), size = 104, gap, widths, total, x, step, at;
-    function lay() { gap = size * 0.34; widths = words.map(function (t) { return P.textWidth(t, size, 800); }); total = widths.reduce(function (a, b) { return a + b; }, 0) + gap * (words.length - 1); }
+    function lay() { gap = size * 0.34; widths = words.map(function (t) { return k.width(t, size, { w: 800 }); }); total = widths.reduce(function (a, b) { return a + b; }, 0) + gap * (words.length - 1); }
     lay();
     if (total > w - 60) { size *= (w - 60) / total; lay(); }
     x = w / 2 - total / 2; step = 0.82 / words.length; at = 0.06;

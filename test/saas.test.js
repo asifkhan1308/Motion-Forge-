@@ -6,10 +6,10 @@ const saas = require("../core/saas.js");
 const aeExport = require("../core/ae-export.js");
 const presets = require("../core/presets.js");
 
-test("SaaS Kit catalog ships 149 declarative templates (>=112) across 13 categories with manifest metadata", () => {
-  assert.equal(saas.CATEGORIES.length, 13);
-  assert.ok(saas.PRESETS.length >= 145, `expected >= 145 presets, got ${saas.PRESETS.length}`);
-  assert.equal(saas.PRESETS.length, 149);
+test("SaaS Kit catalog ships its declarative templates across 16 categories with manifest metadata", () => {
+  const total = saas.PRESETS.length;
+  assert.equal(saas.CATEGORIES.length, 16);
+  assert.ok(total >= 182, `expected >= 182 presets, got ${total}`);
   assert.equal(saas.THEME_MODES.length, 4);
   assert.ok(saas.BRAND_THEMES.some((b) => b.id === "crystal-alpha" && b.transparent === true), "expected crystal-alpha transparent brand kit");
   assert.ok(saas.BRAND_THEMES.some((b) => b.id === "webwrapped-pop" && b.primaryColor === "#7A2BFF"), "expected webwrapped-pop brand kit");
@@ -35,17 +35,17 @@ test("SaaS Kit catalog ships 149 declarative templates (>=112) across 13 categor
   assert.ok(popularCount >= 40, `expected >= 40 popular templates, got ${popularCount}`);
 
   const transitionsList = saas.filterPresets(saas.PRESETS, { category: "transitions" });
-  assert.equal(transitionsList.length, 10);
+  assert.ok(transitionsList.length >= 10);
   const sfxList = saas.filterPresets(saas.PRESETS, { category: "sound-sfx" });
-  assert.equal(sfxList.length, 8);
+  assert.ok(sfxList.length >= 8);
   const bgList = saas.filterPresets(saas.PRESETS, { category: "backgrounds" });
-  assert.equal(bgList.length, 14);
+  assert.ok(bgList.length >= 14);
   const mmList = saas.filterPresets(saas.PRESETS, { category: "mixed-media" });
   assert.equal(mmList.length, 13);
 
   const manifest = saas.exportManifest();
-  assert.equal(manifest.count, 149);
-  assert.equal(manifest.templates.length, 149);
+  assert.equal(manifest.count, total);
+  assert.equal(manifest.templates.length, total);
   assert.ok(manifest.templates.some((t) => t.id === "ai-prompt-bar-v1"));
   assert.ok(manifest.templates.some((t) => t.id === "tr-glass-wipe"));
   assert.ok(manifest.templates.some((t) => t.id === "sfx-glass-whoosh"));

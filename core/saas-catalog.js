@@ -24,6 +24,9 @@
     { id: "pricing-cta",  label: "Pricing, Launch & CTAs", shortLabel: "Pricing & CTA" },
     { id: "code-devops",  label: "Code, API & DevOps", shortLabel: "Code & DevOps" },
     { id: "social-collab",label: "Collaboration & Multiplayer", shortLabel: "Multiplayer" },
+    { id: "mobile-app",   label: "Mobile App Screens", shortLabel: "Mobile App" },
+    { id: "social-titles",label: "Social & Video Titles", shortLabel: "Social & Titles" },
+    { id: "commerce",     label: "Shopping & Payments", shortLabel: "Commerce" },
     { id: "mixed-media",  label: "Mixed-Media Promo Reel", shortLabel: "Mixed-Media" }
   ];
 

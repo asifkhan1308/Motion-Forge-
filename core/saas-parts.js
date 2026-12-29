@@ -180,6 +180,14 @@
 
   var STYLE = { 400: ["Regular"], 500: ["Medium"], 600: ["SemiBold", "Semibold", "DemiBold"], 700: ["Bold"], 800: ["ExtraBold", "Heavy"], 900: ["Black", "Heavy"] };
 
+  /* The families a brand uses: h headings, b body text, m code. */
+  function familiesOf(brand) {
+    brand = brand || {};
+    return { m: "JetBrains Mono", h: brand.headingFont || brand.fontFamily || "Plus Jakarta Sans", b: brand.bodyFont || brand.fontFamily || "Plus Jakarta Sans" };
+  }
+  function roleOf(size, weight, f) { return f === "mono" ? "m" : (f === "body" ? "b" : (f === "head" || size >= 30 || weight >= 700 ? "h" : "b")); }
+  function fixedWidth(family) { return /mono|code|courier/i.test(family || ""); }
+
   /* PostScript names to try, best first; Arial and Courier New are on every Windows and Mac. */
   function fontNames(family, weight) {
     var base = String(family || "").replace(/[^A-Za-z0-9]/g, ""), out = [], i, st = STYLE[weight] || STYLE[400], heavy = weight >= 600;
@@ -188,14 +196,15 @@
       if (heavy && weight !== 700) { out.push(base + "-Bold"); }
       if (weight === 500) { out.push(base + "-Regular"); }
     }
-    if (/mono|code|courier/i.test(family || "")) {
+    if (fixedWidth(family)) {
       return out.concat(heavy ? ["Menlo-Bold", "Consolas-Bold", "CourierNewPS-BoldMT"] : ["Menlo-Regular", "Consolas", "CourierNewPSMT"]);
     }
     return out.concat(heavy ? ["Inter-Bold", "Arial-BoldMT"] : ["Inter-Regular", "ArialMT"]);
   }
 
   /* ---------- Icons, on a 24 px grid ----------
-   * l: open line, L: closed line, c: circle, r: rounded rect, a trailing "f" fills instead of strokes. */
+   * l: open line, L: closed line, B: closed curve through [x, y, inX, inY, outX, outY],
+   * c: circle, r: rounded rect; a trailing "f" fills instead of strokes. */
   var ICONS = {
     check: [["l", 5, 12.5, 10, 17.5, 19, 7]],
     x: [["l", 6, 6, 18, 18], ["l", 18, 6, 6, 18]],
@@ -217,7 +226,7 @@
     lock: [["r", 5, 11, 14, 9, 2], ["l", 8, 11, 8, 8, 9.2, 5.2, 12, 4, 14.8, 5.2, 16, 8, 16, 11]],
     play: [["Lf", 7, 4.5, 19.5, 12, 7, 19.5]],
     pause: [["rf", 6.5, 5, 4, 14, 1], ["rf", 13.5, 5, 4, 14, 1]],
-    heart: [["Lf", 12, 20, 4, 12, 3.4, 8.6, 5.2, 5.6, 8.4, 5, 12, 8, 15.6, 5, 18.8, 5.6, 20.6, 8.6, 20, 12]],
+    heart: [["Bf", [12, 7.4, 1.9, -4.4, -1.9, -4.4], [3, 8.9, 0, -5.6, 0, 4.9], [12, 20.2, -3.2, -2.8, 3.2, -2.8], [21, 8.9, 0, 4.9, 0, -5.6]]],
     star: [["Lf", 12, 3, 14.7, 8.9, 21, 9.6, 16.3, 13.9, 17.6, 20.2, 12, 17, 6.4, 20.2, 7.7, 13.9, 3, 9.6, 9.3, 8.9]],
     gear: [["c", 12, 12, 3.2], ["c", 12, 12, 7], ["l", 12, 2.5, 12, 5], ["l", 12, 19, 12, 21.5], ["l", 2.5, 12, 5, 12], ["l", 19, 12, 21.5, 12], ["l", 5.3, 5.3, 7, 7], ["l", 17, 17, 18.7, 18.7], ["l", 5.3, 18.7, 7, 17], ["l", 17, 7, 18.7, 5.3]],
     mail: [["r", 3, 5.5, 18, 13, 2], ["l", 4, 7.5, 12, 13.5, 20, 7.5]],
@@ -373,6 +382,7 @@
     this.fw = env.fw || env.w; this.fh = env.fh || env.h;
     this.dur = env.dur;
     this.pal = env.pal;
+    this.families = familiesOf(settings.brand);
     this.rows = env.rows || [];
     this.own = !!env.own;
     this.levels = [];
@@ -544,6 +554,7 @@
       if (t.charAt(0) === "c") { self.dot(X(d[1]), Y(d[2]), d[3] * s, p); return; }
       if (t.charAt(0) === "o") { self.oval(X(d[1]), Y(d[2]), d[3] * s, d[4] * s, p); return; }
       if (t.charAt(0) === "r") { p.rr = (d[5] || 0) * s; self.box(X(d[1]), Y(d[2]), d[3] * s, d[4] * s, p); return; }
+      if (t.charAt(0) === "B") { p.close = true; self.poly(d.slice(1).map(function (q) { return [X(q[0]), Y(q[1]), q[2] * s, q[3] * s, q[4] * s, q[5] * s]; }), p); return; }
       for (i = 1; i < d.length; i += 2) { v.push([X(d[i]), Y(d[i + 1])]); }
       if (t.charAt(0) === "L") { p.close = true; }
       self.poly(v, p);
@@ -571,13 +582,13 @@
     lines = s instanceof Array ? s : String(s == null ? "" : s).split(/\r\n|\r|\n/);
     lines = lines.map(function (t) { return o.up ? String(t).toUpperCase() : String(t); });
     if (!lines.join("").trim()) { return null; }
-    mono = o.f === "mono"; w = o.w || 500; al = o.al === "c" ? 1 : (o.al === "r" ? 2 : 0); lh = o.lh || 1.28;
+    w = o.w || 500; mono = this._fixed(size, w, o.f); al = o.al === "c" ? 1 : (o.al === "r" ? 2 : 0); lh = o.lh || 1.28;
     wide = Math.max.apply(null, lines.map(function (t) { return textWidth(t, size, w, mono, o.ls); }));
     if (o.mw) { wide = Math.min(wide, o.mw); }
     x0 = al === 1 ? x - wide / 2 : (al === 2 ? x - wide : x);
     return this._push({
       t: 1, s: lines.join("\r"), x: x, y: y, sz: size, lh: lh, al: al, c: o.c || "text", a: o.a, w: w,
-      ff: mono ? "m" : (o.f === "body" ? "b" : (o.f === "head" ? "h" : (size >= 30 || w >= 700 ? "h" : "b"))),
+      ff: roleOf(size, w, o.f),
       ls: o.ls || 0, mw: o.mw || 0, fx: o.fx, an: o.an, n: o.n, mk: o.mask, pv: o.pv, like: o.like,
       b: [x0, y - size * 0.5, x0 + wide, y + size * 0.5 + (lines.length - 1) * lh * size]
     });
@@ -598,7 +609,7 @@
    * Returns { size, lines, width } as laid out. o as in text(); o.max lines (default 2)
    */
   K.title = function (s, x, y, width, size, o) {
-    var lines, sz = size, wide, i, w;
+    var lines, sz = size, wide, i, w, self = this;
     o = o || {}; w = o.w || 800;
     s = o.up ? String(s).toUpperCase() : String(s);
     lines = [s];
@@ -611,13 +622,16 @@
       if (lines.length > (o.max || 2)) { lines = wrap(s, width, sz, w, o.f === "mono", o.max || 2); }
     }
     o.lh = o.lh || 1.1; o.w = w; o.mw = width;
-    wide = Math.min(width, Math.max.apply(null, lines.map(function (t) { return textWidth(t, sz, w, o.f === "mono", o.ls); })));
+    wide = Math.min(width, Math.max.apply(null, lines.map(function (t) { return textWidth(t, sz, w, self._fixed(sz, w, o.f), o.ls); })));
     this.text(lines, x, y - (lines.length - 1) * o.lh * sz / 2, sz, o);
     return { size: sz, lines: lines, width: wide, height: sz + (lines.length - 1) * o.lh * sz };
   };
 
+  /* Is text of this size and weight set in a fixed-width font? The brand's own fonts can be one. */
+  K._fixed = function (size, weight, f) { return fixedWidth(this.families[roleOf(size, weight, f)]); };
+
   /* Width the engine expects this text to take. */
-  K.width = function (s, size, o) { o = o || {}; return textWidth(s, size, o.w || 500, o.f === "mono", o.ls); };
+  K.width = function (s, size, o) { var w; o = o || {}; w = o.w || 500; return textWidth(s, size, w, this._fixed(size, w, o.f), o.ls); };
 
   /* ---------- Bigger pieces ---------- */
 
@@ -636,21 +650,20 @@
 
   /* A picture stand-in: sky, sun and hills. Swap it for your own footage in After Effects. */
   K.photo = function (x, y, w, h, o) {
-    var r, tone;
+    var r, tone, q, v;
     o = o || {};
-    r = this.r(o.r == null ? 10 : o.r); tone = o.c || "primary";
+    r = this.r(o.r == null ? 10 : o.r); tone = o.c || "primary"; q = r * FULL_CIRCLE;
     this.box(x, y, w, h, { f: tone + "/30", rr: r, an: o.an });
     this.dot(x + w * (o.sx || 0.74), y + h * 0.32, Math.min(w, h) * 0.11, { f: (o.c2 || "warning") + "/90", an: o.an });
-    this._corners(x, y + h * 0.55, w, h * 0.45, [0, 0, r, r], { f: tone + "/35", an: o.an });
-    this.curve([[x, y + h * 0.66], [x + w * 0.2, y + h * 0.46], [x + w * 0.42, y + h * 0.6], [x + w * 0.64, y + h * 0.42], [x + w * 0.84, y + h * 0.58], [x + w, y + h * 0.5]], { base: y + h * 0.56, f: tone + "/35", an: o.an });
-    return this;
+    v = smooth([[x, y + h * 0.66], [x + w * 0.2, y + h * 0.46], [x + w * 0.42, y + h * 0.6], [x + w * 0.64, y + h * 0.42], [x + w * 0.84, y + h * 0.58], [x + w, y + h * 0.5]]);
+    return this.poly(v.concat([[x + w, y + h - r, 0, 0, 0, q], [x + w - r, y + h, q, 0, 0, 0], [x + r, y + h, 0, 0, -q, 0], [x, y + h - r, 0, q, 0, 0]]), { f: tone + "/35", an: o.an, close: 1 });
   };
 
   /* Label in a filled rounded box, sized to its text. Returns the width. */
   K.pill = function (s, x, y, size, o) {
     var w, h, tw, left;
     o = o || {};
-    h = o.h || size * 1.9; tw = textWidth(s, size, o.w || 600, false, o.ls); w = o.width || Math.max(h, tw + (o.pad == null ? size * 1.5 : o.pad) + (o.dot || o.icon ? size * 1.15 : 0));
+    h = o.h || size * 1.9; tw = this.width(s, size, { w: o.w || 600, ls: o.ls }); w = o.width || Math.max(h, tw + (o.pad == null ? size * 1.5 : o.pad) + (o.dot || o.icon ? size * 1.15 : 0));
     left = o.al === "c" ? x - w / 2 : (o.al === "r" ? x - w : x);
     this.box(left, y - h / 2, w, h, { f: o.f || "raised2", s: o.s, sw: o.sw || 1.5, r: o.r || "pill", an: o.an });
     if (o.dot) { this.dot(left + size * 1.02, y, size * 0.27, { f: o.dot, an: o.an }); }
@@ -893,7 +906,8 @@
   /*
    * The mouse pointer, on its own layer above everything.
    * path: [[at, x, y, curve?], ...]; o.click: when it clicks (a ring spreads from it),
-   * o.style "pointer" | "ring", o.ring ring radius, o.dip size in percent while pressed
+   * o.style "pointer" | "ring", o.ring ring radius, o.dip size in percent while pressed,
+   * o.out when it fades away
    */
   K.cursor = function (path, o) {
     var last = path[path.length - 1], x = last[1], y = last[2], s, clicks;
@@ -908,10 +922,10 @@
     }, this);
     this.g("Cursor", {
       move: path.map(function (q) { return [q[0], q[1] - x, q[2] - y, q[3] == null ? INOUT : q[3]]; }),
-      op: [[Math.max(0, path[0][0] - 0.04), 0, SOFT], [path[0][0] + 0.05, 100]],
+      op: [[Math.max(0, path[0][0] - 0.04), 0, SOFT], [path[0][0] + 0.05, 100, EVEN]].concat(o.out ? [[o.out, 100, SOFT], [Math.min(1, o.out + 0.08), 0]] : []),
       scale: clicks.length ? [].concat.apply([], clicks.map(function (at) { return [[Math.max(0, at - 0.03), 100, INOUT], [at + 0.02, o.dip || 84, OUT], [Math.min(1, at + 0.1), 100]]; })) : null
     }, function (k) {
-      if (o.style === "ring") { k.dot(x, y, 16, { f: "primary/30", s: "primary", sw: 4 }); return; }
+      if (o.style === "ring") { k.dot(x, y, 19.5, { s: "ink/30", sw: 3 }); k.dot(x, y, 16, { f: "white/35", s: "white", sw: 4 }); return; }
       if (o.style === "pointer") {
         k.poly([[8, 1], [11, 1], [12, 3], [12, 9], [18, 10.5], [20, 13], [19, 20], [17, 24], [9, 24], [3.5, 16.5], [4, 14.5], [6, 14], [7, 15], [7, 3]].map(function (p) { return [x + (p[0] - 9.5) * s, y + (p[1] - 1) * s]; }), { f: "white", s: "ink", sw: 1.5 * s, close: 1 });
         return;
@@ -995,7 +1009,7 @@
 
   function compile(kit, env) {
     var pal = kit.pal, cx = kit.w / 2, cy = kit.h / 2, dur = kit.dur, layers = [], fonts = {}, css = {}, brand = kit.set.brand || {};
-    var families = { m: "JetBrains Mono", h: brand.headingFont || brand.fontFamily || "Plus Jakarta Sans", b: brand.bodyFont || brand.fontFamily || "Plus Jakarta Sans" };
+    var families = familiesOf(brand);
 
     function keysOut(T, own) {
       var out = {}, any = false, p;
