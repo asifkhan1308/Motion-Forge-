@@ -1,10 +1,9 @@
 /*
- * MotionForge SaaS Kit Studio:
- * 114+ popular SaaS product-video templates in Grid & List views, live lazy
- * hover Canvas 2D previews, Two-Mode Engine (Procedural + Native .AEP Import),
- * drag-and-drop multi-layer timeline with snapping, Smart UI SFX & atomic undo/redo,
- * 5-tab Advanced Inspector (Timing / Motion / 3D & Style / Content & Data / AE Rig),
- * Global Brand Kit Sync All, CSV/JSON Data Binding, and .AEP Pack & Manifest export.
+ * SaaS Kit tab: the template library (grid and list, live previews under the
+ * pointer), the stage with every MotionForge layer of the comp, and the
+ * inspector: what is inside a template, its words and numbers, timing, motion
+ * and style. Core data and maths live in core/saas.js, contents in
+ * core/saas-parts.js and core/templates/.
  */
 (function (MF) {
   "use strict";
@@ -49,13 +48,6 @@
     return String(s || "motionforge-saas-kit").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "saas-kit";
   }
 
-  function themeModeNumber(mode) {
-    if (mode === "light") { return 2; }
-    if (mode === "glass") { return 3; }
-    if (mode === "brutalist") { return 4; }
-    return 1;
-  }
-
   function mount(root, ctx) {
     var S = MF.saas;
     var P = MF.saasPreview;
@@ -78,18 +70,17 @@
       typeFilter: "all",
       sortBy: "popular",
       viewMode: readJson(VIEW_KEY, "grid"), /* "grid" | "list" */
-      engineMode: "procedural", /* "procedural" | "import-aep" */
       includeSFX: true,
       transparentBg: !!brand.transparent,
       query: "",
       selectedPresetId: S.PRESETS[0].id,
       activeInstanceId: null,
       settings: S.defaultSettings(S.PRESETS[0], brand),
-      inspectorTab: "timing", /* "timing" | "motion" | "style" | "content" | "ae" */
+      inspectorTab: "details", /* "details" | "content" | "timing" | "motion" | "style" | "project" */
       durationUnit: "s",
       snapMode: "playhead",
-      compPresetId: "hd-16-9",
-      compSpec: { name: "SaaS Launch Kit", width: 1920, height: 1080, fps: 30, duration: 10 },
+      compSpec: { width: 1920, height: 1080, fps: 30, duration: 10 }, /* used while no comp is open */
+      kitName: "",
       playing: true,
       stageTime: 0,
       lastTick: performance.now(),
@@ -108,17 +99,25 @@
 
     function allPresets() { return S.PRESETS.concat(customPresets); }
     function currentPreset() { return S.getPreset(state.selectedPresetId, customPresets) || S.PRESETS[0]; }
+    /* The open comp decides size and frame rate; without one, the menus above the stage do. */
+    function openComp() { var sel = ctx.selection(); return (sel && sel.comp) || null; }
     function currentComp() {
-      var sel = ctx.selection();
-      var base = (sel && sel.comp) || {};
+      var base = openComp() || state.compSpec;
       return {
-        name: state.compSpec.name || base.name || "SaaS Launch Kit",
-        width: state.compSpec.width || base.width || 1920,
-        height: state.compSpec.height || base.height || 1080,
-        fps: state.compSpec.fps || base.fps || 30,
-        duration: state.compSpec.duration || base.duration || 10,
+        name: base.name || "SaaS Launch Kit",
+        width: base.width || 1920,
+        height: base.height || 1080,
+        fps: base.fps || 30,
+        duration: base.duration || 10,
         time: typeof base.time === "number" ? base.time : state.stageTime
       };
+    }
+    function saasLayers() { var sel = ctx.selection(); return (sel && sel.saasLayers) || []; }
+    function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+    /* After Effects swaps a missing font for another one, so say which to install. */
+    function fontNote(res) {
+      var names = (res && res.missingFonts) || [];
+      return names.length ? " Not installed here: " + names.join(", ") + ". After Effects shows another font until you add " + (names.length === 1 ? "it." : "them.") : "";
     }
     function selectedLayer() {
       var sel = ctx.selection();
@@ -149,20 +148,24 @@
         state.activeInstanceId = null;
         state.settings = S.defaultSettings(p, brand);
       }
-      renderListOrGrid();
+      state.settings.includeSFX = state.includeSFX;
+      markSelected();
       renderLayerList();
       renderInspector();
     }
 
-    function applyBrandTheme(themeObj) {
+    function markSelected() {
+      Object.keys(cardCanvases).forEach(function (id) {
+        cardCanvases[id].node.classList.toggle("selected", id === state.selectedPresetId && !state.activeInstanceId);
+      });
+    }
+
+    /* picking: a colour well is open, so the bar it sits in stays as it is. */
+    function applyBrandTheme(themeObj, picking) {
       brand = JSON.parse(JSON.stringify(themeObj));
       activeBrandId = brand.id || "custom";
       writeJson(BRAND_KEY, brand);
-      state.settings.brand = JSON.parse(JSON.stringify(brand));
-      state.settings.borderRadius = brand.borderRadius;
-      state.settings.glassBlur = brand.mode === "glass";
-      state.settings.glassBlurPx = brand.mode === "glass" ? 16 : 0;
-      state.settings.surfaceOpacity = brand.transparent ? 0.48 : (brand.mode === "glass" ? 0.66 : 0.94);
+      state.settings = S.withBrand(state.settings, brand);
       if (brand.transparent) {
         state.transparentBg = true;
         state.settings.transparentBg = true;
@@ -171,10 +174,7 @@
           bAlphaToggle.textContent = "Alpha On";
         }
       }
-      if (state.settings.controls && "theme" in state.settings.controls) {
-        state.settings.controls.theme = brand.mode;
-      }
-      renderBrandBar();
+      if (picking) { markBrand(); } else { renderBrandBar(); }
       redrawVisibleCards();
       renderInspector();
       syncActiveInstance(true);
@@ -194,23 +194,11 @@
       clearTimeout(syncTimer);
       /* In After Effects each update rewrites keyframes and is one undo step, so wait for the slider to settle. */
       syncTimer = setTimeout(function () {
-        var args = { instanceId: state.activeInstanceId, settings: state.settings, silentUndo: !!silentUndo };
-        if (live) {
-          var sel = ctx.selection();
-          var inst = ((sel && sel.saasLayers) || []).filter(function (x) { return x.instanceId === state.activeInstanceId; })[0];
-          var preset = inst && S.getPreset(inst.presetId, customPresets);
-          if (!inst || !preset) { return; }
-          /* The stored start already includes the old delay; rebuild from the drop time. */
-          var oldDelay = Math.max(0, Number(inst.settings && inst.settings.delay) || 0);
-          args = S.buildApplyPayload(preset, state.settings, {
-            mode: inst.mode,
-            startTime: Math.max(0, (inst.startTime || 0) - oldDelay),
-            includeSFX: state.includeSFX,
-            targetLayerIndex: inst.mode === "modifier" ? inst.layerIndex : null
-          });
-          args.instanceId = inst.instanceId;
-          args.settings = state.settings;
-        }
+        var inst = saasLayers().filter(function (x) { return x.instanceId === state.activeInstanceId; })[0];
+        var preset = inst && S.getPreset(inst.presetId, customPresets), args;
+        if (!preset) { return; }
+        args = S.updatePayload(inst, preset, state.settings, currentComp());
+        args.silentUndo = !!silentUndo;
         MF.host.call("mfUpdateSaasLayer", args).then(function () { ctx.refresh(); }).catch(function (e) {
           if (live) { MF.ui.toast(e.message, "bad"); }
         });
@@ -220,144 +208,85 @@
     /* ---------- Global Brand Kit Sync All ---------- */
 
     function syncBrandKitToAll() {
-      var payload = {
-        brand: JSON.parse(JSON.stringify(brand)),
-        primaryRgb: S.hexToRgb01(brand.primaryColor).concat([1]),
-        secondaryRgb: S.hexToRgb01(brand.secondaryColor || "#38BDF8").concat([1]),
-        surfaceRgb: S.hexToRgb01(brand.surfaceColor).concat([1]),
-        surfaceLightRgb: S.hexToRgb01(brand.surfaceLight || "#FFFFFF").concat([1]),
-        textRgb: S.hexToRgb01(brand.textColor).concat([1]),
-        mutedRgb: S.hexToRgb01(brand.mutedText || "#94A3B8").concat([1]),
-        borderRadius: brand.borderRadius != null ? Number(brand.borderRadius) : 14,
-        themeModeNum: themeModeNumber(brand.mode)
-      };
       if (state.includeSFX && P.playSfx) { P.playSfx("pop"); }
-      MF.host.call("mfApplyBrandKitAll", payload).then(function (res) {
-        var n = (res && res.updated) || 0;
-        MF.ui.toast(n ? ("Synced Brand Kit (“" + (brand.name || brand.mode) + "”) across " + n + " layer" + (n === 1 ? "" : "s") + ".") : "Brand Kit active — add templates to sync project layers.", "ok");
+      MF.host.call("mfApplyBrandKitAll", S.brandPayload(brand, saasLayers(), currentComp(), customPresets)).then(function (res) {
+        var n = (res && res.rebuilt) || 0, nulls = (res && res.updated) || 0, skipped = (res && res.skipped) || [], font = fontNote(res);
+        MF.ui.toast(n || nulls
+          ? "“" + (brand.name || brand.mode) + "” is now on " + [n ? plural(n, "template") : "", nulls ? plural(nulls, "CONTROLS null") : ""].filter(Boolean).join(" and ") + "." +
+            (skipped.length ? " Skipped " + skipped[0].name + ": " + skipped[0].reason + (skipped.length > 1 ? " (and " + (skipped.length - 1) + " more)" : "") + "." : "") + font
+          : "No MotionForge templates in this comp yet. The next one you add uses “" + (brand.name || brand.mode) + "”.", skipped.length || font ? "warn" : "ok");
         ctx.refresh();
         redrawVisibleCards();
         renderInspector();
       }).catch(function (e) { MF.ui.toast(e.message, "bad"); });
     }
 
-    /* ---------- After Effects Project Builder (.jsx -> .aep) ---------- */
+    /* ---------- A project of its own: built here, or as a script to run in After Effects ---------- */
 
-    function buildKitPayload(singlePresetOverride, opts) {
-      opts = opts || {};
-      var comp = currentComp();
-      var sel = ctx.selection();
-      var layers = (sel && sel.saasLayers) ? sel.saasLayers.filter(function (L) { return L.visible !== false; }) : [];
-      var items = [];
-
-      if (singlePresetOverride) {
-        var spSettings = singlePresetOverride.id === state.selectedPresetId
-          ? state.settings
-          : S.defaultSettings(singlePresetOverride, brand);
-        items.push(S.buildApplyPayload(singlePresetOverride, spSettings, { mode: "component", startTime: 0, includeSFX: state.includeSFX }));
-      } else if (layers.length) {
-        layers.forEach(function (L) {
-          var p = S.getPreset(L.presetId, customPresets);
-          if (!p) { return; }
-          items.push(S.buildApplyPayload(p, L.settings || S.defaultSettings(p, brand), {
-            mode: L.mode || "component",
-            startTime: Number(L.startTime) || 0,
-            targetLayerIndex: L.layerIndex,
-            includeSFX: state.includeSFX
-          }));
-        });
-      } else {
-        var cur = currentPreset();
-        items.push(S.buildApplyPayload(cur, state.settings, { mode: "component", startTime: 0, includeSFX: state.includeSFX }));
+    /* one: a single template; otherwise every visible MotionForge layer of the comp, or the template that is open. */
+    function kitOf(one, reduce) {
+      var comp = currentComp(), layers = one ? [] : saasLayers().filter(function (L) { return L.visible !== false; }), solo = one || currentPreset();
+      if (!layers.length) {
+        layers = [{ presetId: solo.id, mode: "component", startTime: 0, settings: solo.id === state.selectedPresetId ? state.settings : S.defaultSettings(solo, brand) }];
       }
-
-      return {
-        compName: singlePresetOverride ? ("MF · " + singlePresetOverride.name) : comp.name,
-        width: comp.width,
-        height: comp.height,
-        fps: comp.fps,
-        duration: comp.duration,
-        transparentBg: !!(state.transparentBg || state.settings.transparentBg),
-        surfaceOpacity: state.settings.surfaceOpacity != null ? state.settings.surfaceOpacity : 0.94,
-        glassBlurPx: state.settings.glassBlurPx != null ? state.settings.glassBlurPx : (brand.mode === "glass" ? 16 : 0),
-        brand: brand,
-        primaryRgb: S.hexToRgb01(brand.primaryColor).concat([1]),
-        secondaryRgb: S.hexToRgb01(brand.secondaryColor || "#38BDF8").concat([1]),
-        surfaceRgb: S.hexToRgb01(brand.surfaceColor).concat([1]),
-        surfaceLightRgb: S.hexToRgb01(brand.surfaceLight || "#FFFFFF").concat([1]),
-        textRgb: S.hexToRgb01(brand.textColor).concat([1]),
-        mutedRgb: S.hexToRgb01(brand.mutedText || "#94A3B8").concat([1]),
-        bgColor: brand.mode === "light" ? [0.95, 0.96, 0.97] : [0.043, 0.047, 0.063],
-        borderRadius: brand.mode === "brutalist" ? 0 : (brand.borderRadius || 14),
-        themeModeNum: themeModeNumber(brand.mode),
-        speedPct: Number(state.settings && state.settings.speedPct) || 100,
-        includeSFX: state.includeSFX,
-        reduceProject: !!opts.reduceProject,
-        saveAepDialog: true,
-        items: items
-      };
+      return S.projectKit({
+        name: one ? "MF · " + one.name : (state.kitName || (openComp() ? comp.name + " · MF" : comp.name)),
+        width: comp.width, height: comp.height, fps: comp.fps, duration: comp.duration,
+        brand: brand, transparentBg: state.transparentBg || state.settings.transparentBg, reduceProject: !!reduce
+      }, layers, customPresets);
     }
 
-    function exportAeFile(singlePresetOverride, opts) {
-      opts = opts || {};
-      var kit = buildKitPayload(singlePresetOverride, opts);
-      var scriptText = AE.generateAeProjectScript(kit);
-      var suffix = opts.reduceProject ? "-pack-aep.jsx" : "-ae-project.jsx";
-      var fileName = slugify(kit.compName) + suffix;
+    function leftOutNote(kit) {
+      return kit.leftOut.length ? " Left out: " + kit.leftOut.join(", ") + " (it moves a layer of your own)." : "";
+    }
 
+    function exportAeFile(one, reduce) {
+      var kit = kitOf(one, reduce);
       if (MF.host.kind !== "preview") {
-        if (opts.exportSelectedOnly) {
+        if (reduce) {
           MF.host.call("mfExportSelectedAep", { reduceProject: true }).then(function (res) {
-            MF.ui.toast(res && res.exported ? ("Saved standalone .AEP for “" + res.compName + "”.") : "Export canceled.", "ok");
+            MF.ui.toast(res && res.exported ? "Saved “" + res.compName + "” as its own .aep file." : "Nothing saved.", "ok");
           }).catch(function (e) { MF.ui.toast(e.message, "bad"); });
           return;
         }
-        /* Inside live After Effects (CEP/UXP): directly build the comp & offer saveWithDialog */
         MF.host.call("mfBuildAeProject", kit).then(function (res) {
-          MF.ui.toast("Created AE Comp “" + res.compName + "” (" + res.width + "×" + res.height + ", " + res.layers + " layer" + (res.layers === 1 ? "" : "s") + ").", "ok");
+          var skipped = res.skipped || [], font = fontNote(res);
+          MF.ui.toast("Built the comp “" + res.compName + "” (" + res.width + "×" + res.height + ", " + plural(res.layers, "layer") + ")." + leftOutNote(kit) +
+            (skipped.length ? " Skipped " + skipped.map(function (s) { return s.name; }).join(", ") + "." : "") + font, skipped.length || font || kit.leftOut.length ? "warn" : "ok");
           ctx.refresh();
         }).catch(function (e) { MF.ui.toast(e.message, "bad"); });
         return;
       }
-
       MF.host.fs.saveDialog({
-        title: opts.reduceProject ? "Export Reduced Standalone .AEP Builder (.jsx -> .aep)" : "Create After Effects Project Builder (.jsx -> .aep)",
-        suggestedName: fileName,
+        title: "Save an After Effects project script",
+        suggestedName: slugify(kit.compName) + ".jsx",
         extensions: ["jsx"],
-        text: scriptText
+        text: AE.generateAeProjectScript(kit)
       }).then(function (r) {
         if (r && r.saved) {
-          MF.ui.toast("Downloaded “" + fileName + "” (" + kit.items.length + " layer" + (kit.items.length === 1 ? "" : "s") + (opts.reduceProject ? ", reduceProject enabled" : "") + "). Run in AE › File › Scripts to save .aep.", "ok");
+          MF.ui.toast("Saved the script with " + plural(kit.items.length, "layer") + ". In After Effects: File › Scripts › Run Script File." + leftOutNote(kit), kit.leftOut.length ? "warn" : "ok");
         }
-      });
+      }).catch(function (e) { MF.ui.toast(e.message, "bad"); });
     }
 
     function exportManifestJson() {
       var manifest = S.exportManifest(customPresets);
       MF.host.fs.saveDialog({
-        title: "Export SaaS Kit Declarative Manifest (114+ Templates)",
+        title: "Save the template list",
         suggestedName: "saas-kit-manifest.json",
         extensions: ["json"],
         text: JSON.stringify(manifest, null, 2)
       }).then(function (r) {
-        if (r && r.saved) {
-          MF.ui.toast("Exported declarative manifest.json (" + manifest.count + " templates).", "ok");
-        }
-      });
+        if (r && r.saved) { MF.ui.toast("Saved the list of " + manifest.count + " templates.", "ok"); }
+      }).catch(function (e) { MF.ui.toast(e.message, "bad"); });
     }
 
-    function copyAeScript(singlePresetOverride) {
-      var kit = buildKitPayload(singlePresetOverride);
-      var scriptText = AE.generateAeProjectScript(kit);
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(scriptText).then(function () {
-          MF.ui.toast("Copied After Effects ExtendScript (" + kit.items.length + " layer" + (kit.items.length === 1 ? "" : "s") + ") to clipboard.", "ok");
-        }).catch(function () {
-          MF.ui.toast("Clipboard unavailable; use Create AE File instead.", "warn");
-        });
-      } else {
-        MF.ui.toast("Clipboard unavailable; use Create AE File instead.", "warn");
-      }
+    function copyAeScript() {
+      var kit = kitOf(null);
+      if (!navigator.clipboard || !navigator.clipboard.writeText) { MF.ui.toast("The clipboard is not available here. Save the script instead.", "warn"); return; }
+      navigator.clipboard.writeText(AE.generateAeProjectScript(kit)).then(function () {
+        MF.ui.toast("Copied the project script (" + plural(kit.items.length, "layer") + ")." + leftOutNote(kit), "ok");
+      }).catch(function () { MF.ui.toast("The clipboard is not available here. Save the script instead.", "warn"); });
     }
 
     /* ---------- Apply / Drop / Timeline Actions ---------- */
@@ -368,48 +297,41 @@
       var startT = snapTime(comp, chosenLayer, state.snapMode);
       var settingsToUse = (preset.id === state.selectedPresetId) ? state.settings : S.defaultSettings(preset, brand);
       var mode = modeOverride || (preset.type === "modifier" ? "modifier" : "component");
-      var payload = S.buildApplyPayload(preset, settingsToUse, {
+      var overCut = mode !== "modifier" && S.roleOf(preset) === "transition";
+      var payload = S.buildApplyPayload(preset, Object.assign({}, settingsToUse, { includeSFX: state.includeSFX }), {
         mode: mode,
         startTime: startT,
-        snapMode: state.snapMode,
-        includeSFX: state.includeSFX,
+        onCut: true,
+        comp: comp,
         targetLayerIndex: chosenLayer ? chosenLayer.index : null
       });
-
-      var useAepImport = state.engineMode === "import-aep" && mode !== "modifier";
-      var rpcName = useAepImport ? "mfImportSaasAep" : "mfApplySaasPreset";
 
       markRecent(preset.id);
       if (state.includeSFX && P.playSfx) { P.playSfx(preset.sfxKind || "click"); }
 
-      MF.host.call(rpcName, payload).then(function (res) {
+      MF.host.call("mfApplySaasPreset", payload).then(function (res) {
+        var at = formatTimecode(startT, comp.fps), skipped = (res && res.skipped) || [], font = fontNote(res);
         if (res && res.instance) {
           state.activeInstanceId = res.instance.instanceId;
           state.selectedPresetId = preset.id;
           state.settings = JSON.parse(JSON.stringify(res.instance.settings));
-          state.stageTime = startT;
+          state.stageTime = Math.max(0, payload.startTime - 0.1);
           state.playing = true;
           state.lastTick = performance.now();
+          markSelected();
         }
-        var actionText = useAepImport
-          ? (res && res.reused
-            ? "Reused cached .AEP “" + preset.name + "” from _SaaS_Kit_Assets at " + formatTimecode(startT, comp.fps) + "."
-            : "Imported .AEP “" + preset.name + "” into _SaaS_Kit_Assets at " + formatTimecode(startT, comp.fps) + ".")
-          : (mode === "modifier"
-            ? "Attached “" + preset.name + "” to " + (chosenLayer ? chosenLayer.name : "selected layer") + " at " + formatTimecode(startT, comp.fps) + "."
-            : "Added “" + preset.name + "” at " + formatTimecode(startT, comp.fps) + ".");
-        MF.ui.toast(actionText, res && res.skipped && res.skipped.length ? "warn" : "ok");
+        MF.ui.toast((mode === "modifier"
+          ? "“" + preset.name + "” now moves " + (chosenLayer ? "“" + chosenLayer.name + "”" : "the selected layer") + " from " + at + "."
+          : (overCut ? "“" + preset.name + "” covers the cut at " + at + "." : "Added “" + preset.name + "” at " + at + ".")) +
+          (skipped.length ? " Skipped " + skipped[0].name + ": " + skipped[0].reason + "." : "") + font, skipped.length || font ? "warn" : "ok");
         ctx.refresh();
         renderCategories();
         renderInspector();
       }).catch(function (e) { MF.ui.toast(e.message, "bad"); });
     }
 
+    /* The preview's own undo; in After Effects every action is a step of Edit > Undo. */
     function doUndo() {
-      if (MF.host.kind !== "preview") {
-        MF.ui.toast("Use After Effects Edit › Undo to revert.", "ok");
-        return;
-      }
       MF.host.call("mfUndo").then(function (r) {
         if (r && r.undone) {
           state.activeInstanceId = null;
@@ -420,10 +342,6 @@
     }
 
     function doRedo() {
-      if (MF.host.kind !== "preview") {
-        MF.ui.toast("Use After Effects Edit › Redo to reapply.", "ok");
-        return;
-      }
       MF.host.call("mfRedo").then(function (r) {
         if (r && r.redone) {
           MF.ui.toast("Redid: " + r.label, "ok");
@@ -488,7 +406,7 @@
       ]);
       document.body.appendChild(ghostEl);
       var f = MF.ui.fitCanvas(mini, 36);
-      P.renderPreset(f.ctx, f.w, f.h, preset, S.defaultSettings(preset, brand), 0.7, { u: 0.72 });
+      P.renderPreset(f.ctx, f.w, f.h, preset, S.defaultSettings(preset, brand), 0, { u: S.posterAt(preset) });
       ghostEl.style.transform = "translate3d(" + (x + 14) + "px, " + (y + 14) + "px, 0)";
     }
 
@@ -525,7 +443,7 @@
     var searchInput = el("input", {
       type: "search",
       class: "saas-search",
-      placeholder: "Search " + allPresets().length + " templates (Linear, Stripe, AI, 3D, pricing, CSV, code)…",
+      placeholder: "Search " + allPresets().length + " templates: pricing, chat, chart, phone, caption…",
       "aria-label": "Search SaaS templates",
       oninput: function () { state.query = searchInput.value; renderListOrGrid(); }
     });
@@ -601,34 +519,37 @@
       }
     }, ["Import"]);
 
-    /* Brand Theme Sync Bar (4 Theme Modes + Primary/Secondary + Sync All) */
-    var brandBar = el("div", { class: "saas-brand-bar" });
+    /* Brand kit: ready-made themes, two colours of your own, light or dark, and Sync All. */
+    var brandBar = el("div", { class: "saas-brand-bar" }), brandBtns = {};
+    function markBrand() { Object.keys(brandBtns).forEach(function (id) { brandBtns[id].setAttribute("aria-pressed", String(activeBrandId === id)); }); }
     function renderBrandBar() {
       brandBar.textContent = "";
+      brandBtns = {};
       brandBar.appendChild(el("span", { class: "saas-brand-label", text: "Brand kit" }));
       var swatches = el("div", { class: "saas-brand-list" });
       S.BRAND_THEMES.forEach(function (bt) {
         var dot = el("span", { class: "saas-swatch-dot" });
         dot.style.background = bt.primaryColor;
-        swatches.appendChild(el("button", {
+        brandBtns[bt.id] = el("button", {
           type: "button", class: "saas-brand-btn", "aria-pressed": String(activeBrandId === bt.id),
           onclick: function () { applyBrandTheme(bt); }
-        }, [dot, bt.name]));
+        }, [dot, bt.name]);
+        swatches.appendChild(brandBtns[bt.id]);
       });
       brandBar.appendChild(swatches);
 
       var cPick = el("input", {
         type: "color", class: "saas-color-mini", value: brand.primaryColor,
         title: "Primary Accent color", "aria-label": "Primary brand color",
-        oninput: function () { brand.primaryColor = cPick.value; brand.id = "custom"; applyBrandTheme(brand); }
+        oninput: function () { brand.primaryColor = cPick.value; brand.id = "custom"; applyBrandTheme(brand, true); }
       });
       var cPick2 = el("input", {
         type: "color", class: "saas-color-mini", value: brand.secondaryColor || "#38BDF8",
         title: "Secondary Accent color", "aria-label": "Secondary brand color",
-        oninput: function () { brand.secondaryColor = cPick2.value; brand.id = "custom"; applyBrandTheme(brand); }
+        oninput: function () { brand.secondaryColor = cPick2.value; brand.id = "custom"; applyBrandTheme(brand, true); }
       });
       var modeSel = el("select", {
-        class: "saas-select-mini", "aria-label": "4-Mode Theme Switcher",
+        class: "saas-select-mini", "aria-label": "Theme",
         onchange: function () {
           brand.mode = modeSel.value;
           if (modeSel.value === "light") {
@@ -657,14 +578,14 @@
 
       var bSyncAll = el("button", {
         type: "button", class: "btn saas-btn-xs saas-sync-btn",
-        title: "Apply Brand Kit across all CONTROLS nulls & timeline layers (single Undo Group)",
+        title: "Give every MotionForge template in this comp these colors and fonts (one undo step)",
         onclick: syncBrandKitToAll
       }, ["Sync All"]);
 
       brandBar.appendChild(el("div", { class: "saas-brand-custom" }, [cPick, cPick2, modeSel, bHarmony, bSyncAll]));
     }
 
-    /* Category Rail (Popular + All 108 + Favorites + Recent + 10 Categories) */
+    /* Categories: Popular, All, Favorites, Recent, then the library's own. */
     var catRail = el("div", { class: "saas-cats", role: "tablist", "aria-label": "SaaS template categories" });
     var resultMeta = el("div", { class: "saas-result-meta" });
     function renderCategories() {
@@ -690,19 +611,20 @@
       });
     }
 
-    /* ---------- Lazy Canvas Rendering for 108+ Templates (Grid & List Views) ---------- */
+    /* ---------- The library: only cards in view are drawn, only the one under the pointer moves ---------- */
 
     var catalogEl = el("div", { class: "saas-grid" });
     var observer = null;
 
-    function drawThumb(preset, canvas, tSec, uOverride, isList) {
+    /* tSec: null for the still, else seconds since the pointer arrived. */
+    function drawThumb(entry, tSec) {
+      var canvas = entry.canvas, preset = entry.preset;
       if (!canvas || !canvas.clientWidth) { return; }
-      var h = isList ? 42 : Math.max(92, Math.round(canvas.clientWidth * 9 / 16));
-      var f = MF.ui.fitCanvas(canvas, h);
-      var previewSettings = (preset.id === state.selectedPresetId) ? state.settings : S.defaultSettings(preset, brand);
-      var opts = { skipPostFX: isList, checkerAlpha: !!state.transparentBg };
-      if (uOverride != null) { opts.u = uOverride; }
-      P.renderPreset(f.ctx, f.w, f.h, preset, previewSettings, tSec, opts);
+      var f = MF.ui.fitCanvas(canvas, entry.isList ? 42 : Math.max(92, Math.round(canvas.clientWidth * 9 / 16)));
+      var shown = (preset.id === state.selectedPresetId) ? state.settings : S.defaultSettings(preset, brand);
+      P.renderPreset(f.ctx, f.w, f.h, preset, shown, tSec || 0, tSec == null
+        ? { u: S.posterAt(preset), checkerAlpha: state.transparentBg }
+        : { again: true, checkerAlpha: state.transparentBg });
     }
 
     function downloadSfxWav(preset, settingsObj) {
@@ -718,9 +640,7 @@
       Object.keys(cardCanvases).forEach(function (id) {
         if (!visibleIds[id] && Object.keys(visibleIds).length > 0) { return; }
         var entry = cardCanvases[id];
-        if (entry && state.hoveredId !== id) {
-          drawThumb(entry.preset, entry.canvas, 0.72, 0.76, entry.isList);
-        }
+        if (entry && state.hoveredId !== id) { drawThumb(entry, null); }
       });
     }
 
@@ -739,9 +659,7 @@
           if (ent.isIntersecting) {
             visibleIds[id] = true;
             var item = cardCanvases[id];
-            if (item && state.hoveredId !== id) {
-              drawThumb(item.preset, item.canvas, 0.72, 0.76, item.isList);
-            }
+            if (item && state.hoveredId !== id) { drawThumb(item, null); }
           } else {
             delete visibleIds[id];
           }
@@ -749,7 +667,7 @@
       }, { root: catalogEl, rootMargin: "120px 0px" });
     }
 
-    function bindItemEvents(node, preset, cv, isList) {
+    function bindItemEvents(node, preset) {
       node.addEventListener("mouseenter", function () {
         state.hoveredId = preset.id;
         state.hoverStart = performance.now();
@@ -757,7 +675,7 @@
       node.addEventListener("mouseleave", function () {
         if (state.hoveredId === preset.id) {
           state.hoveredId = null;
-          drawThumb(preset, cv, 0.72, 0.76, isList);
+          if (cardCanvases[preset.id]) { drawThumb(cardCanvases[preset.id], null); }
         }
       });
       node.addEventListener("click", function () { selectPreset(preset.id); });
@@ -769,6 +687,13 @@
         if (e.button !== 0 || e.target.closest("button")) { return; }
         dragState = { preset: preset, startX: e.clientX, startY: e.clientY, active: false, hit: null };
       });
+    }
+
+    /* "Browser bar, Sidebar, 5 Roadmap rows": the parts of a template in a few words. */
+    function partNames(d) { return d.inside.map(function (p) { return p.count > 1 ? p.count + " × " + p.name : p.name; }); }
+    function insideText(preset) {
+      var d = S.details(preset);
+      return d.inside.length ? partNames(d).join(", ") : (d.animates.length ? "Moves " + d.animates.join(", ").toLowerCase() : "A card with the template's name");
     }
 
     function renderListOrGrid() {
@@ -787,7 +712,7 @@
         recents: recents
       });
 
-      resultMeta.textContent = "Showing " + list.length + " of " + allPresets().length + " SaaS Kit templates · Drag any template to stage or export directly to AE (.jsx → .aep)";
+      resultMeta.textContent = list.length + " of " + allPresets().length + " templates · Point at one to play it, click for its details, drag it to the stage or press + Add";
 
       if (!list.length) {
         catalogEl.appendChild(el("div", { class: "saas-empty" }, [
@@ -803,7 +728,6 @@
 
       list.forEach(function (preset, index) {
         var cv = el("canvas", { class: isList ? "saas-list-canvas" : "saas-card-canvas", "aria-hidden": "true" });
-        cardCanvases[preset.id] = { canvas: cv, preset: preset, isList: isList };
         var typeText = preset.type === "component" ? "Component" : (preset.type === "modifier" ? "Modifier" : "Transition");
         var catText = catNameById[preset.category] || preset.category;
         var isFav = !!favorites[preset.id];
@@ -839,7 +763,7 @@
 
         var bAeOne = el("button", {
           type: "button", class: "saas-ae-mini-btn",
-          title: "Create standalone After Effects .jsx -> .aep file for " + preset.name,
+          title: MF.host.kind === "preview" ? "Save a script that builds " + preset.name + " in After Effects" : "Build " + preset.name + " as a comp of its own",
           onclick: function (ev) { ev.stopPropagation(); exportAeFile(preset); }
         }, ["AE"]);
 
@@ -861,9 +785,12 @@
             el("div", { class: "saas-list-thumb" }, [cv]),
             el("div", { class: "saas-list-main" }, [
               el("div", { class: "saas-list-name", text: preset.name }),
-              el("div", { class: "saas-list-desc", text: preset.description || "" })
+              el("div", { class: "saas-list-desc", text: preset.bestFor || preset.description || "" })
             ]),
-            el("div", { class: "saas-list-meta", text: catText + " · " + (preset.style || "SaaS") + " · " + typeText + " · " + preset.defaultDuration + "s" }),
+            el("div", { class: "saas-list-meta" }, [
+              el("div", { class: "saas-list-inside", text: insideText(preset) }),
+              el("div", { text: catText + " · " + typeText + " · " + preset.defaultDuration + " s" })
+            ]),
             el("div", { class: "saas-list-actions" }, [bFav, bPlaySfx, bWavOne, bAeOne, bAdd])
           ]);
         } else {
@@ -875,16 +802,18 @@
           }, [
             el("div", { class: "saas-card-stage" }, [cv, bFav]),
             el("div", { class: "saas-card-body" }, [
+              el("div", { class: "saas-card-title", text: preset.name }),
+              el("div", { class: "saas-card-desc", title: preset.bestFor || preset.description || "", text: preset.bestFor || preset.description || "" }),
               el("div", { class: "saas-card-head" }, [
-                el("div", { class: "saas-card-title", text: preset.name }),
-                el("div", { class: "saas-card-btns" }, [bPlaySfx, bWavOne || bAeOne, bAdd])
-              ]),
-              el("div", { class: "saas-card-meta", text: (preset.style || "SaaS") + " · " + typeText + " · " + preset.defaultDuration + "s" })
+                el("div", { class: "saas-card-meta", text: (preset.type === "component" ? catText : typeText) + " · " + preset.defaultDuration + " s" }),
+                el("div", { class: "saas-card-btns" }, [bPlaySfx, bWavOne, bAdd])
+              ])
             ])
           ]);
         }
 
-        bindItemEvents(node, preset, cv, isList);
+        cardCanvases[preset.id] = { canvas: cv, preset: preset, isList: isList, node: node };
+        bindItemEvents(node, preset);
         catalogEl.appendChild(node);
         if (observer) { observer.observe(node); }
       });
@@ -894,52 +823,48 @@
 
     /* ---------- Right Studio Pane: Comp Config, AE Export, Stage & Timeline ---------- */
 
+    /* Size and frame rate: they change the open comp (one undo step); without one they are for the next build. */
+    function setComp(changes) {
+      if (openComp()) { updateComp(changes); return; }
+      Object.keys(changes).forEach(function (k) { state.compSpec[k] = changes[k]; });
+      syncCompMenus();
+      renderInspector();
+    }
+
+    var customSize = el("option", { value: "custom" });
     var compPresetSel = el("select", {
       class: "saas-select-mini",
-      "aria-label": "Composition resolution preset",
+      "aria-label": "Comp size",
       onchange: function () {
-        state.compPresetId = compPresetSel.value;
         var cp = S.COMP_PRESETS.filter(function (x) { return x.id === compPresetSel.value; })[0];
-        if (cp) {
-          state.compSpec.width = cp.width;
-          state.compSpec.height = cp.height;
-          updateComp({ width: cp.width, height: cp.height });
-          renderInspector();
-        }
+        if (cp) { setComp({ width: cp.width, height: cp.height }); }
       }
-    }, S.COMP_PRESETS.map(function (cp) { return el("option", { value: cp.id, text: cp.label }); }));
+    }, [customSize].concat(S.COMP_PRESETS.map(function (cp) { return el("option", { value: cp.id, text: cp.label }); })));
 
+    var customFps = el("option", { value: "custom" });
     var fpsSel = el("select", {
       class: "saas-select-mini",
-      "aria-label": "Composition frame rate",
-      onchange: function () {
-        state.compSpec.fps = Number(fpsSel.value) || 30;
-        updateComp({ fps: state.compSpec.fps });
-        renderInspector();
-      }
-    }, [
-      el("option", { value: "24", text: "24 fps" }),
-      el("option", { value: "30", text: "30 fps" }),
-      el("option", { value: "60", text: "60 fps" })
-    ]);
-    fpsSel.value = String(state.compSpec.fps);
+      "aria-label": "Comp frame rate",
+      onchange: function () { if (Number(fpsSel.value)) { setComp({ fps: Number(fpsSel.value) }); } }
+    }, [customFps].concat([24, 25, 30, 50, 60].map(function (n) { return el("option", { value: String(n), text: n + " fps" }); })));
 
-    var engineSeg = el("div", { class: "saas-seg", role: "group", "aria-label": "Two-Mode Template Engine" });
-    function renderEngineToggle() {
-      engineSeg.textContent = "";
-      [{ id: "procedural", label: "Procedural" }, { id: "import-aep", label: "Import .AEP" }].forEach(function (em) {
-        engineSeg.appendChild(el("button", {
-          type: "button", class: "saas-seg-btn", "aria-pressed": String(state.engineMode === em.id),
-          title: em.id === "import-aep" ? "Import native .aep into _SaaS_Kit_Assets (deduplicated)" : "Build native AE shape/text/camera layers procedurally",
-          onclick: function () { state.engineMode = em.id; renderEngineToggle(); }
-        }, [em.label]));
-      });
+    /* Shows what the comp really is, a size of its own included. */
+    function syncCompMenus() {
+      var comp = currentComp(), fps = MF.ui.round(comp.fps, 3);
+      var cp = S.COMP_PRESETS.filter(function (x) { return x.width === comp.width && x.height === comp.height; })[0];
+      customSize.textContent = comp.width + "×" + comp.height;
+      customSize.hidden = !!cp;
+      compPresetSel.value = cp ? cp.id : "custom";
+      customFps.textContent = fps + " fps";
+      fpsSel.value = String(fps);
+      if (fpsSel.value !== String(fps)) { fpsSel.value = "custom"; }
+      customFps.hidden = fpsSel.value !== "custom";
     }
 
     var bAlphaToggle = el("button", {
       type: "button", class: "saas-seg-btn saas-sfx-btn",
       "aria-pressed": String(state.transparentBg),
-      title: "Toggle Transparent Alpha checkerboard stage & alpha-ready AE export",
+      title: "Leave out backdrops, so templates can sit on your own footage. The checkerboard shows what is see-through",
       onclick: function () {
         state.transparentBg = !state.transparentBg;
         state.settings.transparentBg = state.transparentBg;
@@ -953,35 +878,38 @@
     var bSfxToggle = el("button", {
       type: "button", class: "saas-seg-btn saas-sfx-btn",
       "aria-pressed": String(state.includeSFX),
-      title: "Pair synced minimal UI sound effects on drop & AE export",
+      title: "Plays a template's sound here when you add it, and marks the spot on the layer. Save any sound as .wav in the Sound category",
       onclick: function () {
         state.includeSFX = !state.includeSFX;
+        state.settings.includeSFX = state.includeSFX;
         bSfxToggle.setAttribute("aria-pressed", String(state.includeSFX));
-        bSfxToggle.textContent = state.includeSFX ? "SFX On" : "SFX Off";
+        bSfxToggle.textContent = state.includeSFX ? "Sound On" : "Sound Off";
         if (state.includeSFX && P.playSfx) { P.playSfx("click"); }
       }
-    }, ["SFX On"]);
+    }, ["Sound On"]);
 
+    var live = MF.host.kind !== "preview";
     var bCreateAe = el("button", {
       type: "button",
       class: "btn primary saas-ae-export-btn",
-      title: "Generate editable After Effects project file (.jsx -> .aep) with CONTROLS Null, sourceRectAtTime auto-resize & eased keyframes",
+      title: live ? "Makes a new comp with every MotionForge layer of this one and a CONTROLS null for the brand colors, then offers to save the project"
+        : "Saves a script that builds this comp in After Effects: every layer editable, with a CONTROLS null for the brand colors",
       onclick: function () { exportAeFile(null); }
-    }, [MF.host.kind === "preview" ? "Create AE File (.jsx → .aep)" : "Build AE Project"]);
+    }, [live ? "Build as New Comp" : "Save After Effects Script"]);
 
-    var bExportPack = el("button", {
+    var bExportPack = live ? el("button", {
       type: "button",
       class: "btn saas-btn-sm",
-      title: "Export Standalone Pack as .AEP (with app.project.reduceProject + saveWithDialog)",
-      onclick: function () { exportAeFile(null, { reduceProject: true, exportSelectedOnly: MF.host.kind !== "preview" }); }
-    }, ["Pack .AEP"]);
+      title: "Save this comp and only what it uses as its own .aep file",
+      onclick: function () { exportAeFile(null, true); }
+    }, ["Save as .aep"]) : null;
 
     var bCopyAe = el("button", {
       type: "button",
       class: "btn saas-btn-sm",
-      title: "Copy generated After Effects ExtendScript to clipboard",
-      onclick: function () { copyAeScript(null); }
-    }, ["Copy"]);
+      title: "Copy the script that builds this comp",
+      onclick: copyAeScript
+    }, ["Copy Script"]);
 
     var stageCanvas = el("canvas", { class: "saas-stage-canvas", "aria-label": "Live SaaS composition stage preview" });
     var bPlay = el("button", { type: "button", class: "btn saas-btn-sm", onclick: function () {
@@ -1011,8 +939,8 @@
       el("option", { value: "grid", text: "Snap: 0.25s Grid" })
     ]);
 
-    var bUndo = el("button", { type: "button", class: "btn saas-btn-sm", title: "Undo", onclick: doUndo }, ["Undo"]);
-    var bRedo = el("button", { type: "button", class: "btn saas-btn-sm", title: "Redo", onclick: doRedo }, ["Redo"]);
+    var bUndo = el("button", { type: "button", class: "btn saas-btn-xs", title: "Undo", onclick: doUndo }, ["Undo"]);
+    var bRedo = el("button", { type: "button", class: "btn saas-btn-xs", title: "Redo", onclick: doRedo }, ["Redo"]);
 
     var dropStageText = el("span", { class: "saas-drop-label" });
     var dropLayerText = el("span", { class: "saas-drop-label" });
@@ -1025,9 +953,10 @@
 
     function renderDropHints() {
       var comp = currentComp();
+      syncCompMenus();
       var sl = selectedLayer();
       var t = snapTime(comp, sl, state.snapMode);
-      dropStageText.textContent = "Drop to add to AE Project · " + formatTimecode(t, comp.fps);
+      dropStageText.textContent = "Drop to add at " + formatTimecode(t, comp.fps);
       dropLayerText.textContent = sl
         ? "Drop modifier to attach to “" + sl.name + "” · " + formatTimecode(t, comp.fps)
         : "Drop modifier here (select a layer first)";
@@ -1041,10 +970,9 @@
     /* Multi-layer Timeline Actions & List */
     var bAutoSeq = el("button", {
       type: "button", class: "btn saas-btn-xs",
-      title: "Automatically stagger all dropped templates sequentially",
+      title: "Play the templates one after another in list order, with transitions over the cuts and backgrounds behind everything",
       onclick: function () {
         MF.host.call("mfAutoSequenceSaas", { gap: 0.35 }).then(function (r) {
-          if (r && r.duration) { state.compSpec.duration = r.duration; scrubRange.max = String(Math.max(6, r.duration)); }
           var skipped = (r && r.skipped) || [];
           MF.ui.toast("Sequenced " + r.sequenced + " layer" + (r.sequenced === 1 ? "" : "s") + "." +
             (skipped.length ? " " + skipped.length + " modifier" + (skipped.length === 1 ? " stays" : "s stay") + " on its layer." : ""), "ok");
@@ -1079,7 +1007,7 @@
       layerCountSpan.textContent = "Timeline Stack (" + saasLayers.length + ")";
 
       if (!saasLayers.length) {
-        layerListEl.appendChild(el("div", { class: "saas-layers-empty", text: "Drag any of " + allPresets().length + " templates onto the stage, then click Create AE File." }));
+        layerListEl.appendChild(el("div", { class: "saas-layers-empty", text: "Nothing added yet. Drag a template onto the stage, or press + Add." }));
         return;
       }
 
@@ -1152,16 +1080,50 @@
       });
     }
 
-    /* ---------- 5-Tab Advanced Customization Inspector ---------- */
+    /* ---------- Inspector ---------- */
 
     var inspectorEl = el("div", { class: "saas-inspector" });
     var INSP_TABS = [
+      { id: "details", label: "Details" },
+      { id: "content", label: "Content" },
       { id: "timing", label: "Timing" },
       { id: "motion", label: "Motion" },
-      { id: "style",  label: "3D & Style" },
-      { id: "content", label: "Content" },
-      { id: "ae",     label: "AE Rig" }
+      { id: "style", label: "Style" },
+      { id: "project", label: "Project" }
     ];
+
+    /* Everything worth knowing about a template before it goes into the comp. */
+    function renderDetails(body, preset, st) {
+      var d = S.details(preset, st);
+      function block(title, node) {
+        body.appendChild(el("section", { class: "saas-det" }, [el("h4", { class: "saas-det-head", text: title }), node]));
+      }
+      function facts(rows) {
+        return el("dl", { class: "saas-det-facts" }, rows.filter(Boolean).reduce(function (all, r) {
+          return all.concat([el("dt", { text: r[0] }), el("dd", { text: r[1] })]);
+        }, []));
+      }
+      if (d.about) { body.appendChild(el("p", { class: "saas-det-about", text: d.about })); }
+      if (d.inside.length) {
+        block("What's inside", el("ul", { class: "saas-det-parts" }, partNames(d).map(function (n) { return el("li", { text: n }); })));
+      } else if (d.animates.length) {
+        block("What it animates on your layer", el("ul", { class: "saas-det-parts" }, d.animates.map(function (n) { return el("li", { text: n }); })));
+      }
+      if (d.bestFor) { block("Use it for", el("p", { text: d.bestFor })); }
+      if (d.tip) { block("Good to know", el("p", { text: d.tip })); }
+      block("At a glance", facts([
+        ["Length", MF.ui.round(d.seconds, 2) + " s" + (d.loops ? ", then keeps moving" : "")],
+        d.full ? ["Size", "Fills the comp, wide or tall"] : (d.size ? ["Size", d.size[0] + " × " + d.size[1] + " px in an HD comp"] : null),
+        d.layers ? ["Layers", d.layers + " in its own precomp" + (d.textLayers ? ", " + d.textLayers + " of them text you can edit" : "")] : null,
+        d.cutAt != null ? ["Cut point", "at " + MF.ui.round(d.cutAt, 2) + " s, marked on the layer"] : null
+      ]));
+      if (d.change.length) {
+        block("You can change", el("div", {}, [
+          el("p", { text: d.change.join(", ") + (d.data ? ", and the numbers (paste a CSV)" : "") + "." }),
+          el("button", { type: "button", class: "btn saas-btn-xs", onclick: function () { state.inspectorTab = "content"; renderInspector(); } }, ["Edit content"])
+        ]));
+      }
+    }
 
     function drawMiniCurve(canvas, settings) {
       if (!canvas) { return; }
@@ -1204,7 +1166,6 @@
         }, [preset.type === "modifier" ? "Apply Mod" : "+ Add Layer"])
       ]));
 
-      /* 5-Tab Bar */
       var tabBar = el("div", { class: "saas-insp-tabs", role: "tablist" });
       INSP_TABS.forEach(function (tb) {
         tabBar.appendChild(el("button", {
@@ -1224,7 +1185,10 @@
         syncActiveInstance(true);
       }
 
-      if (state.inspectorTab === "timing") {
+      if (state.inspectorTab === "details") {
+        renderDetails(body, preset, st);
+
+      } else if (state.inspectorTab === "timing") {
         var unitBtn = el("button", {
           type: "button", class: "saas-unit-btn",
           onclick: function () { state.durationUnit = state.durationUnit === "s" ? "frames" : "s"; renderInspector(); }
@@ -1279,7 +1243,7 @@
         body.appendChild(el("div", { class: "saas-field-row" }, [el("span", { class: "saas-field-lbl", text: "Direction" }), dirSeg]));
         body.appendChild(el("div", { class: "saas-field-row" }, [el("span", { class: "saas-field-lbl", text: "Loop mode" }), loopSeg]));
         var rtChk = el("input", { type: "checkbox", checked: st.responsiveTime !== false, onchange: function () { st.responsiveTime = rtChk.checked; onSettingChange(); } });
-        body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [rtChk, "Responsive Time (in_start / out_end markers)"]));
+        body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [rtChk, "Keep the entrance at full speed when the layer is stretched"]));
 
       } else if (state.inspectorTab === "motion") {
         curveCanvas = el("canvas", { class: "saas-mini-curve", "aria-label": "Easing curve preview" });
@@ -1317,33 +1281,31 @@
           onInput: function (v) { st.overshoot = v; onSettingChange(); } }));
         body.appendChild(MF.ui.slider({ id: "saas-int", label: "Intensity", min: 0.25, max: 2.5, step: 0.05, decimals: 2, unit: "x", value: st.intensity || 1,
           onInput: function (v) { st.intensity = v; onSettingChange(); } }));
-        body.appendChild(MF.ui.slider({ id: "saas-stagf", label: "Stagger", min: 0, max: 15, step: 1, decimals: 0, unit: "f",
-          value: st.staggerFrames != null ? st.staggerFrames : Math.round((st.stagger || 0.06) * fps),
-          onInput: function (v) {
-            st.staggerFrames = v;
-            st.stagger = MF.ui.round(v / fps, 3);
-            if (st.controls && "stagger" in st.controls) { st.controls.stagger = st.stagger; }
-            onSettingChange();
-          } }));
-
         if (st.easingProfile === "snappy-spring" || st.easingProfile === "bouncy" || st.easingProfile === "elastic-pop") {
-          body.appendChild(MF.ui.slider({ id: "saas-stiff", label: "Stiffness", min: 60, max: 520, step: 10, decimals: 0, unit: "", value: st.springStiffness || 240,
-            onInput: function (v) { st.springStiffness = v; onSettingChange(); } }));
           body.appendChild(MF.ui.slider({ id: "saas-mass", label: "Spring Mass", min: 0.4, max: 3, step: 0.1, decimals: 1, unit: "", value: st.springMass || 1,
             onInput: function (v) { st.springMass = v; onSettingChange(); } }));
         }
 
-        var ordSel = el("select", {
-          class: "saas-select",
-          onchange: function () { st.staggerOrder = ordSel.value; onSettingChange(); }
-        }, ["forward", "reverse", "center", "random"].map(function (o) { return el("option", { value: o, text: o.charAt(0).toUpperCase() + o.slice(1) }); }));
-        ordSel.value = st.staggerOrder || "forward";
-        body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "Stagger order" }), ordSel]));
+        /* How far apart the items of a list come in: the template's own control, or a percentage of its design. */
+        var ownStagger = (preset.controls || []).filter(function (k) { return k.key === "stagger"; })[0], staggers = S.details(preset, st).staggers;
+        if (ownStagger) {
+          body.appendChild(MF.ui.slider({ id: "saas-stag", label: ownStagger.label, min: ownStagger.min, max: ownStagger.max, step: ownStagger.step, decimals: 2, unit: ownStagger.unit || "",
+            value: Number(st.controls.stagger != null ? st.controls.stagger : ownStagger.default), onInput: function (v) { st.controls.stagger = v; onSettingChange(); } }));
+        } else if (staggers) {
+          body.appendChild(MF.ui.slider({ id: "saas-stag", label: "Stagger", min: 0, max: 250, step: 10, decimals: 0, unit: "%",
+            value: st.staggerPct != null ? st.staggerPct : 100, onInput: function (v) { st.staggerPct = v; onSettingChange(); } }));
+        }
+        if (staggers) {
+          var ordSel = el("select", {
+            class: "saas-select", "aria-label": "Stagger order",
+            onchange: function () { st.staggerOrder = ordSel.value; onSettingChange(); }
+          }, [["forward", "First to last"], ["reverse", "Last to first"], ["center", "From the middle"], ["random", "Random"]].map(function (o) { return el("option", { value: o[0], text: o[1] }); }));
+          ordSel.value = st.staggerOrder || "forward";
+          body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "Stagger order" }), ordSel]));
+        }
 
         var antChk = el("input", { type: "checkbox", checked: !!st.anticipation, onchange: function () { st.anticipation = antChk.checked; onSettingChange(); } });
-        body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [antChk, "Anticipation dip before launch"]));
-
-        requestAnimationFrame(function () { drawMiniCurve(curveCanvas, st); });
+        body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [antChk, "Dip back a little before it moves"]));
 
       } else if (state.inspectorTab === "style") {
         body.appendChild(MF.ui.slider({ id: "saas-tx", label: "Pitch (X)", min: -35, max: 35, step: 1, decimals: 0, unit: "°", value: st.tiltX || 0,
@@ -1361,18 +1323,15 @@
         body.appendChild(MF.ui.slider({ id: "saas-gl", label: "Glow", min: 0, max: 40, step: 2, decimals: 0, unit: "px", value: st.glowIntensity || 0,
           onInput: function (v) { st.glowIntensity = v; onSettingChange(); } }));
 
-        body.appendChild(MF.ui.slider({ id: "saas-opa", label: "Opacity", min: 15, max: 100, step: 1, decimals: 0, unit: "%",
+        body.appendChild(MF.ui.slider({ id: "saas-opa", label: "Surface", min: 15, max: 100, step: 1, decimals: 0, unit: "%",
           value: Math.round((st.surfaceOpacity != null ? st.surfaceOpacity : 0.94) * 100),
           onInput: function (v) { st.surfaceOpacity = v / 100; onSettingChange(); } }));
-        body.appendChild(MF.ui.slider({ id: "saas-gblur", label: "Glass Blur", min: 0, max: 32, step: 1, decimals: 0, unit: "px",
-          value: st.glassBlurPx != null ? st.glassBlurPx : (st.glassBlur ? 16 : 0),
-          onInput: function (v) { st.glassBlurPx = v; st.glassBlur = v > 0; onSettingChange(); } }));
         var blendSel = el("select", {
           class: "saas-select", "aria-label": "Layer blend mode",
           onchange: function () { st.blendMode = blendSel.value; onSettingChange(); }
         }, [
           el("option", { value: "normal", text: "Normal" }),
-          el("option", { value: "screen", text: "Screen (Glow Alpha)" }),
+          el("option", { value: "screen", text: "Screen" }),
           el("option", { value: "lighten", text: "Lighten" }),
           el("option", { value: "overlay", text: "Overlay" })
         ]);
@@ -1386,22 +1345,16 @@
           bAlphaToggle.textContent = state.transparentBg ? "Alpha On" : "Alpha";
           onSettingChange();
         } });
-        var glassChk = el("input", { type: "checkbox", checked: !!st.glassBlur, onchange: function () { st.glassBlur = glassChk.checked; if (glassChk.checked && !st.glassBlurPx) { st.glassBlurPx = 16; } onSettingChange(); } });
+        var glassChk = el("input", { type: "checkbox", checked: !!st.glassBlur, onchange: function () { st.glassBlur = glassChk.checked; onSettingChange(); } });
         var mbChk = el("input", { type: "checkbox", checked: !!st.motionBlur, onchange: function () { st.motionBlur = mbChk.checked; onSettingChange(); } });
         var dofChk = el("input", { type: "checkbox", checked: !!st.dofEnabled, onchange: function () { st.dofEnabled = dofChk.checked; onSettingChange(); } });
         var fltChk = el("input", { type: "checkbox", checked: !!st.autoFloat, onchange: function () { st.autoFloat = fltChk.checked; onSettingChange(); } });
-        var curChk = el("input", { type: "checkbox", checked: !!st.cursorTrack, onchange: function () { st.cursorTrack = curChk.checked; onSettingChange(); } });
-        var vigChk = el("input", { type: "checkbox", checked: !!st.vignetteFX, onchange: function () { st.vignetteFX = vigChk.checked; onSettingChange(); } });
-        var grnChk = el("input", { type: "checkbox", checked: !!st.grainFX, onchange: function () { st.grainFX = grnChk.checked; onSettingChange(); } });
         body.appendChild(el("div", { class: "saas-check-grid" }, [
-          el("label", { class: "saas-check-inline" }, [alphaChk, "Transparent Alpha"]),
-          el("label", { class: "saas-check-inline" }, [glassChk, "Glass blur"]),
+          el("label", { class: "saas-check-inline" }, [alphaChk, "No backdrop"]),
+          el("label", { class: "saas-check-inline" }, [glassChk, "Glass surface"]),
           el("label", { class: "saas-check-inline" }, [mbChk, "Motion blur"]),
-          el("label", { class: "saas-check-inline" }, [dofChk, "Camera DOF"]),
-          el("label", { class: "saas-check-inline" }, [fltChk, "Auto-float"]),
-          el("label", { class: "saas-check-inline" }, [curChk, "Cursor target"]),
-          el("label", { class: "saas-check-inline" }, [vigChk, "Vignette FX"]),
-          el("label", { class: "saas-check-inline" }, [grnChk, "Film grain"])
+          el("label", { class: "saas-check-inline" }, [dofChk, "Camera with depth"]),
+          el("label", { class: "saas-check-inline" }, [fltChk, "Slow float"])
         ]));
 
       } else if (state.inspectorTab === "content") {
@@ -1454,87 +1407,78 @@
         bFontSel.value = (st.brand && st.brand.bodyFont) || "Inter";
         body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "Body font" }), bFontSel]));
 
-        var autoResChk = el("input", {
-          type: "checkbox", checked: st.autoResize !== false,
-          onchange: function () { st.autoResize = autoResChk.checked; onSettingChange(); }
-        });
-        body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [autoResChk, "Auto-resize boxes (sourceRectAtTime)"]));
-
         var rigChk = el("input", {
           type: "checkbox", checked: st.linkBrandRig !== false,
           onchange: function () { st.linkBrandRig = rigChk.checked; onSettingChange(); }
         });
-        body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [rigChk, "Link colors & radius to AE CONTROLS Null"]));
+        body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [rigChk, "Colors follow the CONTROLS null when the comp has one"]));
 
-        /* CSV / JSON Data Binding */
-        var parsedRows = S.parseChartData(st.csvData || "");
-        var csvStatus = el("span", { class: "saas-csv-status", text: parsedRows.length ? (parsedRows.length + " rows bound") : "Paste CSV or JSON" });
-        var bImportCsv = el("button", {
-          type: "button", class: "btn saas-btn-xs",
-          onclick: function () {
-            MF.host.fs.openDialog({ title: "Import CSV or JSON Data", extensions: ["csv", "json", "txt"] }).then(function (r) {
-              if (!r || !r.text) { return; }
-              st.csvData = r.text.trim();
-              csvArea.value = st.csvData;
-              var rows = S.parseChartData(st.csvData);
-              csvStatus.textContent = rows.length ? (rows.length + " rows bound") : "No numeric rows";
-              MF.ui.toast("Bound " + rows.length + " data rows from " + r.name + ".", "ok");
-              onSettingChange();
-            });
-          }
-        }, ["Import .CSV"]);
+        if (preset.supportsCsv) { renderDataBox(body, st, onSettingChange); }
 
-        var csvArea = el("textarea", {
-          class: "saas-csv-input",
-          rows: "3",
-          placeholder: "Jan, 42\nFeb, 68\nMar, 95\nApr, 142",
-          value: st.csvData || "",
-          oninput: function () {
-            st.csvData = csvArea.value;
-            var rows = S.parseChartData(st.csvData);
-            csvStatus.textContent = rows.length ? (rows.length + " rows bound") : "Paste CSV or JSON";
-            onSettingChange();
-          }
-        });
-        csvArea.value = st.csvData || "";
-        body.appendChild(el("div", { class: "saas-insp-group" }, [
-          el("div", { class: "saas-insp-group-head" }, [
-            el("span", { text: "CSV / JSON Data Binding" }),
-            el("div", { class: "saas-stage-tools" }, [csvStatus, bImportCsv])
-          ]),
-          csvArea
-        ]));
-
-      } else if (state.inspectorTab === "ae") {
-        var kit = buildKitPayload(null);
-        var scriptPreview = AE.generateAeProjectScript(kit);
-
+      } else if (state.inspectorTab === "project") {
+        var kit = kitOf(null);
         var nameInp = el("input", {
-          type: "text", class: "saas-text-input", value: state.compSpec.name,
-          onchange: function () {
-            state.compSpec.name = nameInp.value.trim() || "MotionForge SaaS Kit";
-            updateComp({ name: state.compSpec.name });
-            renderInspector();
-          }
+          type: "text", class: "saas-text-input", value: state.kitName || kit.compName,
+          onchange: function () { state.kitName = nameInp.value.trim(); renderInspector(); }
         });
-        body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "Comp name" }), nameInp]));
+        body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "New comp" }), nameInp]));
         body.appendChild(el("div", {
           class: "saas-ae-summary",
-          text: kit.width + "×" + kit.height + " · " + kit.fps + "fps · " + kit.duration + "s · " + kit.items.length + " layer" + (kit.items.length === 1 ? "" : "s") + " + CONTROLS Null"
+          text: kit.width + "×" + kit.height + " · " + MF.ui.round(kit.fps, 3) + " fps · " + MF.ui.round(kit.duration, 2) + " s · " + plural(kit.items.length, "template") + " and a CONTROLS null"
         }));
-        body.appendChild(el("div", {
-          class: "saas-ae-meta",
-          text: "AEP: " + (preset.aepPath || ("templates/" + preset.category + "/" + preset.id + ".aep")) + "  ·  SFX: " + (preset.sfxKind || "click")
-        }));
-        body.appendChild(el("pre", { class: "saas-ae-code", text: scriptPreview.split("\n").slice(0, 24).join("\n") + "\n// … (" + scriptPreview.split("\n").length + " lines of strict ES3 ExtendScript)" }));
+        body.appendChild(el("ol", { class: "saas-det-parts saas-kit-items" }, kit.items.map(function (it) {
+          return el("li", { text: formatTimecode(it.startTime, kit.fps) + "  " + it.presetName + (it.mode === "modifier" ? " (moves the one above)" : "") });
+        })));
+        if (kit.leftOut.length) { body.appendChild(el("p", { class: "saas-det-note", text: leftOutNote(kit).trim() })); }
+        body.appendChild(el("p", { class: "saas-det-note", text: live
+          ? "Builds this list as a new comp in the open project. Every text, shape and keyframe stays editable."
+          : "Saves one script. In After Effects choose File › Scripts › Run Script File: it builds the comp and offers to save it as .aep." }));
         body.appendChild(el("div", { class: "saas-row-inline" }, [
-          el("button", { type: "button", class: "btn primary saas-btn-sm", onclick: function () { exportAeFile(null); } }, ["Download AE (.jsx → .aep)"]),
-          el("button", { type: "button", class: "btn saas-btn-sm", onclick: function () { exportAeFile(null, { reduceProject: true }); } }, ["Export Pack (.aep)"]),
-          el("button", { type: "button", class: "btn saas-btn-sm", onclick: function () { copyAeScript(null); } }, ["Copy Script"]),
-          el("button", { type: "button", class: "btn saas-btn-sm", onclick: exportManifestJson }, ["Manifest (" + allPresets().length + ")"])
+          el("button", { type: "button", class: "btn primary saas-btn-sm", onclick: function () { exportAeFile(null); } }, [live ? "Build as New Comp" : "Save After Effects Script"]),
+          el("button", { type: "button", class: "btn saas-btn-sm", onclick: copyAeScript }, ["Copy Script"]),
+          el("button", { type: "button", class: "btn saas-btn-sm", title: "All templates with their settings, as JSON", onclick: exportManifestJson }, ["Template List"])
         ]));
       }
 
+      finishInspector(body, preset, st);
+      if (curveCanvas) { requestAnimationFrame(function () { drawMiniCurve(curveCanvas, st); }); }
+    }
+
+    /* Numbers of your own for charts and tables. */
+    function renderDataBox(body, st, onSettingChange) {
+      function countText() {
+        var n = S.parseChartData(csvArea.value).length;
+        return n ? plural(n, "row") : "No rows with a number yet";
+      }
+      function take() { st.csvData = csvArea.value; csvStatus.textContent = countText(); onSettingChange(); }
+      var csvArea = el("textarea", {
+        class: "saas-csv-input", rows: "4", "aria-label": "Chart data",
+        placeholder: "Jan, 42\nFeb, 68\nMar, 95\nApr, 142",
+        oninput: take
+      });
+      csvArea.value = st.csvData || "";
+      var csvStatus = el("span", { class: "saas-csv-status", text: countText() });
+      var bImportCsv = el("button", {
+        type: "button", class: "btn saas-btn-xs",
+        onclick: function () {
+          MF.host.fs.openDialog({ title: "Open a CSV or JSON file", extensions: ["csv", "json", "txt"] }).then(function (r) {
+            if (!r || !r.text) { return; }
+            csvArea.value = r.text.trim();
+            take();
+            MF.ui.toast("Read " + plural(S.parseChartData(csvArea.value).length, "row") + " from " + r.name + ".", "ok");
+          }).catch(function (e) { MF.ui.toast(e.message, "bad"); });
+        }
+      }, ["Open file"]);
+      body.insertBefore(el("div", { class: "saas-insp-group" }, [
+        el("div", { class: "saas-insp-group-head" }, [
+          el("span", { text: "Data (label, number)" }),
+          el("div", { class: "saas-stage-tools" }, [csvStatus, bImportCsv])
+        ]),
+        csvArea
+      ]), body.firstChild);
+    }
+
+    function finishInspector(body, preset, st) {
       inspectorEl.appendChild(body);
 
       var inspActionBtns = [
@@ -1563,23 +1507,23 @@
       inspectorEl.appendChild(el("div", { class: "saas-insp-actions" }, inspActionBtns));
     }
 
-    /* ---------- Animation Loop (Only hovered thumb + active Stage) ---------- */
+    /* ---------- One frame: the card under the pointer and the stage ---------- */
 
     function tick(now) {
       var dt = Math.min(0.1, (now - state.lastTick) / 1000);
       state.lastTick = now;
 
-      if (state.hoveredId && cardCanvases[state.hoveredId]) {
-        var hc = cardCanvases[state.hoveredId];
-        drawThumb(hc.preset, hc.canvas, (now - state.hoverStart) / 1000, null, hc.isList);
-      }
+      if (state.hoveredId && cardCanvases[state.hoveredId]) { drawThumb(cardCanvases[state.hoveredId], (now - state.hoverStart) / 1000); }
 
-      var sel = ctx.selection();
-      var comp = currentComp();
-      var maxT = Math.max(4, Math.min(comp.duration || 10, (sel && sel.saasLayers && sel.saasLayers.length)
-        ? Math.max.apply(null, sel.saasLayers.map(function (L) { return (Number(L.startTime) || 0) + (Number(L.duration) || 1) + 1.2; }))
-        : 4.0));
-      if (Number(scrubRange.max) !== Math.ceil(maxT)) { scrubRange.max = String(Math.ceil(maxT)); }
+      var comp = currentComp(), layers = saasLayers(), sample = !layers.length;
+      if (sample) { layers = [{ presetId: currentPreset().id, mode: "component", startTime: 0, settings: state.settings }]; }
+      var maxT = Math.max(sample ? 0 : 4, Math.min(sample ? 60 : comp.duration, Math.max.apply(null, layers.map(function (L) {
+        var p = S.getPreset(L.presetId, customPresets), dur = p ? S.effectiveDuration(p, L.settings || {}) : Number(L.duration) || 1;
+        /* A loop is shown twice around, so its seam can be judged. */
+        if (sample && p && L.settings.loopMode !== "none") { dur = (dur + Number(L.settings.holdTime || 0.6)) * 2; }
+        return (Number(L.startTime) || 0) + dur + 1.2;
+      }))));
+      if (Number(scrubRange.max) !== MF.ui.round(maxT, 2)) { scrubRange.max = String(MF.ui.round(maxT, 2)); }
 
       if (state.playing) {
         state.stageTime = (state.stageTime + dt) % maxT;
@@ -1587,14 +1531,7 @@
         timeLabel.textContent = formatTimecode(state.stageTime, comp.fps);
       }
       if (stageCanvas.clientWidth > 0) {
-        var stageOpts = { transparentBg: !!state.transparentBg };
-        if (sel && sel.saasLayers && sel.saasLayers.length) {
-          P.renderStage(stageCanvas, sel, state.stageTime, customPresets, brand, comp, stageOpts);
-        } else {
-          P.renderStage(stageCanvas, {
-            saasLayers: [{ presetId: currentPreset().id, startTime: 0, visible: true, settings: state.settings }]
-          }, state.stageTime, customPresets, brand, comp, stageOpts);
-        }
+        P.renderStage(stageCanvas, { saasLayers: layers }, state.stageTime, customPresets, brand, comp, { transparentBg: state.transparentBg, sample: sample });
       }
 
       raf = requestAnimationFrame(tick);
@@ -1613,24 +1550,21 @@
     var rightPane = el("aside", { class: "saas-pane-studio", "aria-label": "Stage, AE Export and Advanced Inspector" }, [
       el("div", { class: "saas-stage-card" }, [
         el("div", { class: "saas-stage-head" }, [
-          el("span", { class: "saas-stage-title", text: "AE Project Stage" }),
+          el("span", { class: "saas-stage-title", text: "Stage" }),
           el("div", { class: "saas-stage-tools" }, [compPresetSel, fpsSel])
         ]),
-        el("div", { class: "saas-stage-head" }, [
-          engineSeg,
-          el("div", { class: "saas-stage-tools" }, [bAlphaToggle, bSfxToggle])
-        ]),
-        el("div", { class: "saas-ae-bar" }, [bCreateAe, bExportPack, bCopyAe]),
         dropStageZone,
         el("div", { class: "saas-transport" }, [bPlay, scrubRange, timeLabel]),
         el("div", { class: "saas-stage-head" }, [
           snapSel,
-          el("div", { class: "saas-stage-tools" }, [bUndo, bRedo])
+          el("div", { class: "saas-stage-tools" }, [bAlphaToggle, bSfxToggle])
         ]),
+        el("div", { class: "saas-ae-bar" }, [bCreateAe, bExportPack, bCopyAe]),
         dropLayerZone,
         el("div", { class: "saas-layers-bar" }, [
           layerCountSpan,
-          el("div", { class: "saas-stage-tools" }, [bAutoSeq, bClearLayers])
+          /* In After Effects, Edit > Undo does this. */
+          el("div", { class: "saas-stage-tools" }, live ? [bAutoSeq, bClearLayers] : [bUndo, bRedo, bAutoSeq, bClearLayers])
         ]),
         layerListEl
       ]),
@@ -1641,7 +1575,6 @@
 
     renderTypeTabs();
     renderViewToggle();
-    renderEngineToggle();
     renderBrandBar();
     renderCategories();
     renderListOrGrid();
@@ -1654,7 +1587,7 @@
     raf = requestAnimationFrame(tick);
 
     return {
-      onSelection: function () { renderDropHints(); renderLayerList(); if (state.inspectorTab === "ae") { renderInspector(); } },
+      onSelection: function () { renderDropHints(); renderLayerList(); if (state.inspectorTab === "project") { renderInspector(); } },
       apply: function () { executeApply(currentPreset()); },
       use: function (saved) {
         if (saved && saved.kind === "brand" && saved.brand) {

@@ -56,11 +56,9 @@
     var mono = '"JetBrains Mono", ui-monospace, Menlo, monospace';
     var bw = Number(settings && settings.borderWidth != null ? settings.borderWidth : 1);
     var glow = Number(settings && settings.glowIntensity != null ? settings.glowIntensity : 0);
-    var glassBlurPx = Number(settings && settings.glassBlurPx != null ? settings.glassBlurPx : (glass ? 16 : 0));
     return {
       bg: bg, surf: surf, surf2: surf2, text: text, dim: dim, border: border, primary: primary, secondary: secondary,
       font: font, mono: mono, light: light, glass: glass, brutalist: brutalist,
-      surfAlpha: surfAlpha, glassBlurPx: clamp(glassBlurPx, 0, 36),
       borderWidth: brutalist ? Math.max(2, clamp(bw, 1, 4)) : clamp(bw, 0.5, 4),
       glow: brutalist ? 0 : clamp(glow, 0, 48),
       radius: brutalist ? 0 : (Number(settings && settings.borderRadius != null ? settings.borderRadius : b.borderRadius) || 12)
@@ -123,8 +121,7 @@
 
     if (pal.glass && !pal.brutalist) {
       var sheen = c.createLinearGradient(x, y, x + w * 0.7, y + h);
-      var boost = clamp(0.10 + (pal.glassBlurPx || 12) * 0.004, 0.1, 0.24);
-      sheen.addColorStop(0, "rgba(255,255,255," + boost.toFixed(3) + ")");
+      sheen.addColorStop(0, "rgba(255,255,255,0.16)");
       sheen.addColorStop(0.45, "rgba(255,255,255,0.03)");
       sheen.addColorStop(1, "rgba(255,255,255,0.06)");
       rrect(c, x, y, w, h, rad);
@@ -161,52 +158,14 @@
     );
   }
 
-  function phase(tSec, dur, loop, loopMode, holdTime) {
-    dur = Math.max(0.25, dur || 0.8);
-    var hold = Math.max(0.2, holdTime != null ? Number(holdTime) : 0.65);
-    if (loopMode === "ping-pong") {
-      var ppCycle = dur * 2 + hold;
-      var localPP = tSec % ppCycle;
-      if (localPP <= dur) { return clamp(localPP / dur, 0, 1); }
-      if (localPP <= dur + hold * 0.5) { return 1; }
-      return clamp(1 - (localPP - dur - hold * 0.5) / dur, 0, 1);
-    }
-    var cycle = dur + (loop ? hold : 0.85);
-    return clamp((tSec % cycle) / dur, 0, 1);
-  }
-
-  function applyPostFX(c, w, h, settings, pal) {
-    if (!settings) { return; }
-    if (settings.dofEnabled) {
-      var dg = c.createRadialGradient(w / 2, h / 2, w * 0.28, w / 2, h / 2, w * 0.74);
-      dg.addColorStop(0, "rgba(0,0,0,0)");
-      dg.addColorStop(1, "rgba(6,8,14,0.34)");
-      c.fillStyle = dg; c.fillRect(0, 0, w, h);
-    }
-    if (settings.vignetteFX) {
-      var vg = c.createRadialGradient(w / 2, h / 2, w * 0.24, w / 2, h / 2, w * 0.7);
-      vg.addColorStop(0, "rgba(0,0,0,0)");
-      vg.addColorStop(1, "rgba(0,0,0,0.42)");
-      c.fillStyle = vg; c.fillRect(0, 0, w, h);
-    }
-    if (settings.cursorTrack && pal) {
-      var rx = w * 0.78, ry = h * 0.24, rr = 6;
-      c.save();
-      c.strokeStyle = rgba(pal.primary, 0.78);
-      c.lineWidth = 1;
-      c.beginPath(); c.arc(rx, ry, rr, 0, Math.PI * 2); c.stroke();
-      c.beginPath(); c.moveTo(rx - 10, ry); c.lineTo(rx - 3, ry); c.moveTo(rx + 3, ry); c.lineTo(rx + 10, ry);
-      c.moveTo(rx, ry - 10); c.lineTo(rx, ry - 3); c.moveTo(rx, ry + 3); c.lineTo(rx, ry + 10); c.stroke();
-      c.restore();
-    }
-    if (settings.grainFX) {
-      c.fillStyle = "rgba(255,255,255,0.035)";
-      for (var gi = 0; gi < 42; gi++) {
-        var gx = ((gi * 97 + 17) % 100) / 100 * w;
-        var gy = ((gi * 53 + 29) % 100) / 100 * h;
-        c.fillRect(gx, gy, 1.5, 1.5);
-      }
-    }
+  /*
+   * Seconds into a template at tSec, the same loops as in After Effects. again:
+   * under the pointer it starts over after a moment, so the entrance can be
+   * watched more than once (a template that loops by itself just runs on).
+   */
+  function timeIn(preset, settings, tSec, dur, again) {
+    if (settings.loopMode && settings.loopMode !== "none") { return MF.saas.playTime(tSec, dur, settings.loopMode, settings.holdTime); }
+    return again && !preset.loopDefault ? tSec % (dur + 0.85) : tSec;
   }
 
   /* ---------- Templates with contents ---------- */
@@ -214,7 +173,7 @@
   /* Compiling a template takes about a millisecond; the last few hundred are kept. */
   var compiled = {}, compiledKeys = [];
   function contentsFor(preset, settings, frame) {
-    var key = preset.id + "|" + frame.width + "x" + frame.height + "|" + JSON.stringify([settings.controls, settings.brand, settings.duration, settings.speedPct, settings.csvData, settings.borderRadius, settings.borderWidth, settings.shadowSoftness, settings.glowIntensity, settings.glassBlur, settings.surfaceOpacity]);
+    var key = preset.id + "|" + frame.width + "x" + frame.height + "|" + JSON.stringify([settings.controls, settings.brand, settings.duration, settings.speedPct, settings.csvData, settings.staggerPct, settings.staggerOrder, settings.transparentBg, settings.borderRadius, settings.borderWidth, settings.shadowSoftness, settings.glowIntensity, settings.glassBlur, settings.surfaceOpacity]);
     if (!compiled[key]) {
       compiled[key] = MF.saas.buildContents(preset, settings, frame);
       compiledKeys.push(key);
@@ -232,82 +191,83 @@
     c.restore();
   }
 
-  function renderContents(c, w, h, preset, settings, tSec, u, opts) {
+  /*
+   * t: seconds into the template; loopT: the same for what moves without an
+   * end; tSec: seconds since the layer began. opts.mods: modifiers on this
+   * layer, as [{ preset, settings, u }].
+   */
+  function renderContents(c, w, h, preset, settings, t, loopT, tSec, opts) {
     var comp = opts.comp, wide = w >= h;
     var frame = comp || (wide ? { width: 1920, height: Math.round(1920 * h / w) } : { width: 1080, height: Math.round(1080 * h / w) });
-    var b = contentsFor(preset, settings, frame), t = u * b.dur, lt = Math.max(t, tSec), m = MF.saas.outerAt(preset, settings, u), s;
+    var b = contentsFor(preset, settings, frame), s, hd;
 
     if (b.full) { s = w / b.w; }
-    else if (comp) { s = MF.saas.fitScale(b.w, b.h, comp) * w / comp.width; }
-    else { s = Math.min(w * 0.9 / b.w, h * 0.86 / b.h, w / 560); }
+    else if (comp) { s = MF.saas.fitScale(b.w / b.sc, b.h / b.sc, comp) / b.sc * w / comp.width; }
+    else { s = Math.min(w * 0.9 / b.w, h * 0.86 / b.h, w / 560 / b.sc); }
+    hd = s * b.sc; /* canvas pixels per HD pixel, which moves are measured in */
 
     /* Transitions and overlays are shown on top of a sample shot, the way they are used. */
     var over = MF.saas.contentsOf(preset).info.over;
-    if ((b.mid != null || over) && !comp) { drawScene(c, w, h, settings, b.mid != null && t >= b.mid, frame); }
+    if ((b.mid != null || over) && (!comp || opts.sample)) { drawScene(c, w, h, settings, b.mid != null && t >= b.mid, frame); }
 
     c.save();
-    c.translate(w / 2 + m.dx * s, h / 2 + m.dy * s);
-    if (settings.autoFloat) { c.translate(0, Math.sin(tSec * 2.6) * h * 0.02); }
-    applyTilt(c, 0, 0, m.rx, m.ry, m.sx, m.sy, m.rz);
+    c.translate(w / 2, h / 2);
+    var alpha = 1, blur = 0;
+    (opts.mods || []).concat([{ preset: preset, settings: settings, u: t / b.dur }]).forEach(function (e) {
+      var m = MF.saas.outerAt(e.preset, e.settings, e.u);
+      c.translate(m.dx * hd, m.dy * hd);
+      if (e.settings.autoFloat) { c.translate(0, Math.sin(tSec * 2.6) * h * 0.02); }
+      applyTilt(c, 0, 0, m.rx, m.ry, m.sx, m.sy, m.rz);
+      alpha *= m.opacity; blur += m.blur;
+    });
     c.scale(s, s);
-    if (m.blur > 0.4 && typeof c.filter === "string") { c.filter = "blur(" + (m.blur * s * 0.6).toFixed(1) + "px)"; }
-    MF.saasPartsDraw.draw(c, b, t, { alpha: m.opacity, loopT: lt });
+    if (blur > 0.4 && typeof c.filter === "string") { c.filter = "blur(" + (blur * hd * 0.6).toFixed(1) + "px)"; }
+    MF.saasPartsDraw.draw(c, b, Math.min(t, b.dur), { alpha: alpha, loopT: loopT });
     c.restore();
   }
 
   /* ---------- One template ---------- */
 
+  /*
+   * opts: u (0-1 of the length, for a still or a scrub; otherwise tSec runs),
+   * again (start over, for a card under the pointer), comp { width, height },
+   * transparentBg (draw no backdrop), checkerAlpha, mods, sample (a shot
+   * behind transitions and overlays, also when comp is given).
+   */
   function renderPreset(c, w, h, preset, settings, tSec, opts) {
     opts = opts || {};
     settings = settings || {};
     var pal = paletteFor(settings);
-    var ctrl = settings.controls || {};
     var dur = MF.saas.effectiveDuration(preset, settings);
-    var u = opts.u != null ? clamp(opts.u, 0, 1) : phase(tSec, dur, settings.loop, settings.loopMode, settings.holdTime);
-    var p = MF.saas.evaluateProgress(settings, u);
-    var sh = settings.shadowSoftness != null ? settings.shadowSoftness * (w / 320) : 14;
-    var rad = pal.brutalist ? 0 : clamp(pal.radius * (w / 340), 3, 22);
-    var rz = Number(settings.rotateZ) || 0;
-    var id = preset.renderVariant || preset.id;
-    var cont = MF.saas.contentsOf(preset);
+    var t = opts.u != null ? clamp(opts.u, 0, 1) * dur : timeIn(preset, settings, tSec, dur, opts.again);
+    var u = clamp(t / dur, 0, 1);
 
-    if (!opts.transparentBg) {
-      var showAlphaGrid = !!(opts.checkerAlpha || settings.transparentBg);
-      drawBackdrop(c, w, h, pal, showAlphaGrid);
-    }
+    if (!opts.transparentBg) { drawBackdrop(c, w, h, pal, !!(opts.checkerAlpha || settings.transparentBg)); }
 
     c.save();
     if (settings.blendMode && settings.blendMode !== "normal") {
       try { c.globalCompositeOperation = settings.blendMode; } catch (ebm) {}
     }
-    if (cont) {
-      renderContents(c, w, h, preset, settings, tSec, u, opts);
-      c.restore();
-      if (!opts.skipPostFX) { applyPostFX(c, w, h, settings, pal); }
-      return;
-    }
-    if (settings.autoFloat) {
-      c.translate(0, Math.sin(tSec * 2.6) * (h * 0.028));
-    }
-    if (rz) {
-      c.translate(w / 2, h / 2);
-      c.rotate(clamp(rz, -45, 45) * Math.PI / 180 * lerp(1, 0, p));
-      c.translate(-w / 2, -h / 2);
-    }
-
-    {
-      var fw3 = w * 0.64, fh3 = h * 0.54;
-      var scF = lerp(0.88, 1, p);
-      c.globalAlpha = clamp(u * 2, 0, 1);
-      c.translate(w / 2, h / 2 + lerp(16, 0, p)); c.scale(scF, scF);
-      drawCardSurface(c, -fw3 / 2, -fh3 / 2, fw3, fh3, rad, pal, sh);
-      c.fillStyle = pal.text; c.font = "600 " + Math.max(9, Math.round(w * 0.048)) + "px " + pal.font;
-      c.textAlign = "center"; c.textBaseline = "middle";
-      c.fillText(String(preset.name || "SaaS Template").slice(0, 22), 0, 0);
-    }
-
+    if (MF.saas.contentsOf(preset)) { renderContents(c, w, h, preset, settings, t, opts.u != null ? Math.max(t, tSec) : t, tSec, opts); }
+    else { renderPlain(c, w, h, preset, settings, tSec, u, pal); }
     c.restore();
-    if (!opts.skipPostFX) { applyPostFX(c, w, h, settings, pal); }
+  }
+
+  /* An imported template without contents of its own: a card with its name, as the host builds it. */
+  function renderPlain(c, w, h, preset, settings, tSec, u, pal) {
+    var p = MF.saas.evaluateProgress(settings, u);
+    var sh = settings.shadowSoftness != null ? settings.shadowSoftness * (w / 320) : 14;
+    var rad = pal.brutalist ? 0 : clamp(pal.radius * (w / 340), 3, 22);
+    var rz = Number(settings.rotateZ) || 0;
+    var cw = w * 0.64, ch = h * 0.54, sc = lerp(0.88, 1, p);
+    c.translate(w / 2, h / 2 + lerp(16, 0, p) + (settings.autoFloat ? Math.sin(tSec * 2.6) * h * 0.02 : 0));
+    if (rz) { c.rotate(clamp(rz, -45, 45) * Math.PI / 180 * (1 - p)); }
+    c.scale(sc, sc);
+    c.globalAlpha = clamp(u * 2, 0, 1);
+    drawCardSurface(c, -cw / 2, -ch / 2, cw, ch, rad, pal, sh);
+    c.fillStyle = pal.text; c.font = "600 " + Math.max(9, Math.round(w * 0.048)) + "px " + pal.font;
+    c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillText(String(preset.name || "SaaS Template").slice(0, 22), 0, 0);
   }
 
   /* ---------- Promo reel ---------- */
@@ -340,11 +300,11 @@
     st.controls = Object.assign({}, st.controls, controls);
     if (opts.disableDualFps) { st.controls.posterizeFps = 60; }
     if (opts.rgbSplit != null && !Number(opts.rgbSplit)) { st.controls.rgbSplit = 0; }
-    renderPreset(c, w, h, preset, st, tSec, { u: u, comp: w >= h ? { width: 1920, height: 1080 } : { width: 1080, height: 1920 }, skipPostFX: true });
+    renderPreset(c, w, h, preset, st, tSec, { u: u, comp: w >= h ? { width: 1920, height: 1080 } : { width: 1080, height: 1920 } });
     drawMmGrain(c, w, h, tSec, opts.grainAmount != null ? Number(opts.grainAmount) : 0.85);
   }
 
-  /* Renders a live multi-layer composition stage with aspect ratio framing (16:9, 9:16, 1:1) and optional alpha checkerboard. */
+  /* The live stage: every MotionForge layer of the comp at timeSec, stacked and cut the way After Effects plays it. */
   function renderStage(canvas, compState, timeSec, allPresets, activeBrand, compSpec, stageOpts) {
     stageOpts = stageOpts || {};
     var f = MF.ui.fitCanvas(canvas, Math.max(176, Math.round((canvas.clientWidth || 320) * 9 / 16)));
@@ -370,33 +330,31 @@
     c.translate(fx0, fy0);
 
     drawBackdrop(c, frameW, frameH, basePal, showAlpha);
-    c.strokeStyle = "rgba(255,255,255,0.08)"; c.lineWidth = 1;
-    c.strokeRect(6.5, 6.5, frameW - 13, frameH - 13);
-
-    var layers = (compState && compState.saasLayers) ? compState.saasLayers : [];
-    var visibleLayers = layers.filter(function (L) { return L.visible !== false; });
-    if (!visibleLayers.length) {
+    var layers = (compState && compState.saasLayers) || [], order = { background: 0, scene: 1, transition: 2 }, comp = { width: targetW, height: targetH };
+    var stack = layers.map(function (L, i) {
+      var p = MF.saas.getPreset(L.presetId, allPresets);
+      return p && { L: L, i: i, preset: p, settings: L.settings || MF.saas.defaultSettings(p, activeBrand), role: L.mode === "modifier" ? "scene" : MF.saas.roleOf(p), since: timeSec - (Number(L.startTime) || 0) };
+    }).filter(function (e) { return e && e.L.visible !== false; });
+    /* A modifier plays on the template it was applied to; on a layer that is not ours, the sample stands in for it. */
+    stack.forEach(function (m) {
+      if (m.L.mode !== "modifier") { return; }
+      m.on = stack.filter(function (e) { return e.L.mode !== "modifier" && e.L.layerIndex === m.L.layerIndex; })[0];
+      if (m.on) { (m.on.mods = m.on.mods || []).push({ preset: m.preset, settings: m.settings, u: clamp(m.since / MF.saas.effectiveDuration(m.preset, m.settings), 0, 1) }); }
+    });
+    stack = stack.filter(function (e) { return !e.on; }).sort(function (a, b) { return order[a.role] - order[b.role] || a.i - b.i; });
+    if (!stack.length) {
       var cw = frameW * 0.58, ch = frameH * 0.48;
       var emptyPal = showAlpha ? Object.assign({}, basePal, { glass: true, surf: rgba(basePal.light ? "#FFFFFF" : "#141620", 0.52) }) : basePal;
       drawCardSurface(c, (frameW - cw) / 2, (frameH - ch) / 2, cw, ch, 12, emptyPal, 16);
       c.fillStyle = basePal.dim; c.font = "500 10.5px " + basePal.font;
       c.textAlign = "center"; c.textBaseline = "middle";
-      c.fillText((showAlpha ? "Alpha Transparent · " : "") + "Drop any of " + (allPresets ? allPresets.length : MF.saas.PRESETS.length) + " templates", frameW / 2, frameH / 2);
-    } else {
-      for (var i = 0; i < visibleLayers.length; i++) {
-        var L = visibleLayers[i];
-        var preset = MF.saas.getPreset(L.presetId, allPresets);
-        if (!preset) { continue; }
-        var localT = timeSec - (Number(L.startTime) || 0);
-        if (localT < 0) { continue; }
-        var dur = MF.saas.effectiveDuration(preset, L.settings || {});
-        var u = phase(localT, dur, L.settings && L.settings.loop, L.settings && L.settings.loopMode, L.settings && L.settings.holdTime);
-        if (!L.settings || (!L.settings.loop && L.settings.loopMode !== "ping-pong")) {
-          u = clamp(localT / dur, 0, 1);
-        }
-        renderPreset(c, frameW, frameH, preset, L.settings, localT, { u: clamp(u, 0, 1), transparentBg: showAlpha || i > 0, comp: { width: targetW, height: targetH } });
-      }
+      c.fillText("Drop a template here", frameW / 2, frameH / 2);
     }
+    stack.forEach(function (e) {
+      var ends = Number(e.L.endTime);
+      if (e.since < 0 || (ends > 0 && timeSec >= ends) || (e.role === "transition" && e.since > MF.saas.effectiveDuration(e.preset, e.settings))) { return; }
+      renderPreset(c, frameW, frameH, e.preset, e.settings, e.since, { transparentBg: true, comp: comp, mods: e.mods, sample: stageOpts.sample });
+    });
     c.restore();
 
     /* Crisp composition frame border */

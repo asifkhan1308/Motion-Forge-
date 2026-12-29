@@ -184,10 +184,11 @@
       };
 
       if (syncAe) {
-        MF.host.call("mfApplyBrandKitAll", { brand: brandObj }).then(function (res) {
-          var n = res && res.updated ? res.updated : 0;
+        var sel = ctx.selection() || {}, comp = sel.comp || { width: 1920, height: 1080 };
+        MF.host.call("mfApplyBrandKitAll", MF.saas.brandPayload(brandObj, sel.saasLayers, comp)).then(function (res) {
+          var n = ((res && res.rebuilt) || 0) + ((res && res.updated) || 0);
           done(n > 0
-            ? "Synced \"" + brandObj.name + "\" across " + n + " AE layer" + (n === 1 ? "" : "s")
+            ? "\"" + brandObj.name + "\" is now on " + n + " MotionForge layer" + (n === 1 ? "" : "s")
             : "Applied \"" + brandObj.name + "\" to SaaS Kit Brand Kit");
         }).catch(function () {
           done("Applied \"" + brandObj.name + "\" to SaaS Kit Brand Kit");

@@ -13,13 +13,12 @@
     (typeof window !== "undefined" && window.MF && window.MF.saasCatalog) || (typeof require === "function" ? require("./saas-catalog.js") : null),
     (typeof window !== "undefined" && window.MF && window.MF.easing) || (typeof require === "function" ? require("./easing.js") : null),
     (typeof window !== "undefined" && window.MF && window.MF.spring) || (typeof require === "function" ? require("./spring.js") : null),
-    (typeof window !== "undefined" && window.MF && window.MF.sequence) || (typeof require === "function" ? require("./sequence.js") : null),
     (typeof window !== "undefined" && window.MF && window.MF.saasParts) || (typeof require === "function" ? require("./saas-parts.js") : null)
   );
   if (typeof window !== "undefined" && window.document) { window.MF = window.MF || {}; window.MF.saas = api; }
   else if (typeof module === "object" && module.exports) { module.exports = api; }
   else { root.MF = root.MF || {}; root.MF.saas = api; }
-})(this, function (catalog, easingMod, springMod, seqMod, partsMod) {
+})(this, function (catalog, easingMod, springMod, partsMod) {
   "use strict";
 
   var CATEGORIES = catalog ? catalog.CATEGORIES : [];
@@ -159,8 +158,7 @@
       overshoot: preset.overshoot != null ? preset.overshoot : 2,
       anticipation: false,
       intensity: 1.0,
-      stagger: ctrl.stagger != null ? ctrl.stagger : 0.06,
-      staggerFrames: 2,
+      staggerPct: 100,            /* how far apart list items come in, 100 = as designed; templates with a stagger control use that instead */
       staggerOrder: "forward",    /* "forward" | "reverse" | "center" | "random" */
       springStiffness: 220,
       springDamping: 20,
@@ -170,24 +168,19 @@
       tiltX: ctrl.tiltX != null ? ctrl.tiltX : 0,
       tiltY: ctrl.tiltY != null ? ctrl.tiltY : 0,
       rotateZ: 0,
-      dofEnabled: false,
+      dofEnabled: preset.id === "cam-dof-3d-rig",
       autoFloat: preset.id === "ui-isometric-float" || preset.id === "cam-dof-3d-rig",
-      cursorTrack: preset.id === "cam-dof-3d-rig",
       borderRadius: ctrl.borderRadius != null ? ctrl.borderRadius : brand.borderRadius,
       borderWidth: brand.mode === "brutalist" ? 2 : 1,
       shadowSoftness: brand.mode === "brutalist" ? 0 : 24,
       glowIntensity: 10,
       glassBlur: brand.mode === "glass",
-      glassBlurPx: brand.mode === "glass" ? 16 : 0,
       surfaceOpacity: brand.transparent ? 0.48 : (brand.mode === "glass" ? 0.66 : 0.94),
       transparentBg: !!brand.transparent,
       blendMode: "normal",        /* "normal" | "screen" | "lighten" | "overlay" */
       motionBlur: preset.type === "transition",
       shutterAngle: 180,
-      vignetteFX: false,
-      grainFX: false,
-      /* Rigging, SFX, Auto-Resize & CSV Data Binding */
-      autoResize: preset.autoResize !== false,
+      /* Rigging, SFX & CSV Data Binding */
       includeSFX: preset.category === "sound-sfx",
       linkBrandRig: true,
       csvData: preset.supportsCsv ? (preset.defaultCsv || DEFAULT_CSV) : "",
@@ -507,6 +500,14 @@
     return partsMod.build(preset, settings, { frame: comp, scale: size.full ? 1 : fitScale(size.w, size.h, comp), own: own, rows: rows.length ? rows : parseChartData(preset.defaultCsv) });
   }
 
+  /* The moment that shows a template best as a still, 0-1 of its length. */
+  function posterAt(preset) {
+    var c = contentsOf(preset);
+    if (!c) { return 1; }
+    if (c.info.poster != null) { return c.info.poster; }
+    return c.isSample ? 0.16 : (c.info.mid != null ? Math.max(0, c.info.mid - 0.16) : 1);
+  }
+
   /*
    * How far into its template a layer is, a number of seconds after it began:
    * a loop plays, holds and starts over; ping-pong plays there and back with
@@ -585,6 +586,8 @@
     var cont = contentsOf(preset);
     /* A modifier placed as a layer of its own comes with the sample its preview shows. */
     var build = mode !== "modifier" && cont ? buildContents(preset, settings, dropOpts.comp) : null;
+    /* A transition dropped on a cut starts early, so it covers the screen right there. */
+    if (dropOpts.onCut && build && build.mid != null) { startTime = Math.max(0, startTime - build.mid); }
     /* px: comp pixels per HD pixel, for moves; fit: what is left to scale the layer by once the contents are built. */
     var px = !build ? 1 : (build.full ? build.sc : fitScale(build.w / build.sc, build.h / build.sc, dropOpts.comp));
     var fit = !build || build.full ? 1 : Math.round(px / build.sc * 1e4) / 1e4;
@@ -610,7 +613,7 @@
     var tiltFrom = 0;
     tracks.forEach(function (t) { if (t.prop === "rotateX" || t.prop === "rotateY") { tiltFrom = Math.max(tiltFrom, Math.abs(t.from), Math.abs(t.to)); } });
 
-    var use3D = !!((kf.threeD && !(build && build.full)) || tiltFrom > 0.01 || settings.dofEnabled || settings.cursorTrack);
+    var use3D = !!((kf.threeD && !(build && build.full)) || tiltFrom > 0.01 || settings.dofEnabled);
     var parsedData = settings.csvData ? parseChartData(settings.csvData) : [];
     var speedPct = Math.max(25, Math.min(300, Number(settings.speedPct) || 100));
 
@@ -634,16 +637,12 @@
       speedPct: speedPct,
       holdTime: Number(settings.holdTime) || 0.6,
       responsiveTime: settings.responsiveTime !== false,
-      autoResize: settings.autoResize !== false,
-      snapMode: dropOpts.snapMode || "playhead",
       threeD: use3D,
       dofEnabled: !!settings.dofEnabled,
       autoFloat: !!settings.autoFloat,
-      cursorTrack: !!settings.cursorTrack,
       motionBlur: !!settings.motionBlur,
       shutterAngle: Number(settings.shutterAngle) || 180,
       glassBlur: !!settings.glassBlur,
-      glassBlurPx: Number(settings.glassBlurPx != null ? settings.glassBlurPx : (settings.glassBlur ? 16 : 0)),
       surfaceOpacity: Number(settings.surfaceOpacity != null ? settings.surfaceOpacity : 0.94),
       transparentBg: !!settings.transparentBg,
       blendMode: settings.blendMode || "normal",
@@ -682,26 +681,126 @@
     };
   }
 
+  /* ---------- Layers that are already in the comp ---------- */
+
+  /* What After Effects needs to rebuild one of our layers with new settings. inst: an entry of mfGetSelection's saasLayers. */
+  function updatePayload(inst, preset, settings, comp) {
+    /* The stored start already includes the old delay; rebuild from the drop time. */
+    var delay = Math.max(0, Number(inst.settings && inst.settings.delay) || 0);
+    var p = buildApplyPayload(preset, settings, {
+      mode: inst.mode, startTime: Math.max(0, (Number(inst.startTime) || 0) - delay), comp: comp,
+      targetLayerIndex: inst.mode === "modifier" ? inst.layerIndex : null
+    });
+    p.instanceId = inst.instanceId;
+    return p;
+  }
+
+  /* The same settings in another brand kit: colours, fonts, corners and surface. */
+  function withBrand(settings, brand) {
+    var st = clone(settings);
+    st.brand = clone(brand);
+    st.borderRadius = brand.borderRadius;
+    st.glassBlur = brand.mode === "glass";
+    st.surfaceOpacity = brand.transparent ? 0.48 : (brand.mode === "glass" ? 0.66 : 0.94);
+    if (st.controls && "theme" in st.controls) { st.controls.theme = brand.mode; }
+    if (st.controls && "borderRadius" in st.controls) { st.controls.borderRadius = brand.borderRadius; }
+    return st;
+  }
+
+  function brandColors(brand) {
+    return {
+      primaryRgb: hexToRgb01(brand.primaryColor).concat([1]),
+      secondaryRgb: hexToRgb01(brand.secondaryColor || "#38BDF8").concat([1]),
+      surfaceRgb: hexToRgb01(brand.surfaceColor).concat([1]),
+      surfaceLightRgb: hexToRgb01(brand.surfaceLight || "#FFFFFF").concat([1])
+    };
+  }
+
+  /* Arguments of mfApplyBrandKitAll: the CONTROLS colours, and every template of the open comp in the new brand. */
+  function brandPayload(brand, instances, comp, extraPresets) {
+    var modes = { dark: 1, light: 2, glass: 3, brutalist: 4 }, updates = [];
+    (instances || []).forEach(function (inst) {
+      var p = inst.mode === "modifier" ? null : getPreset(inst.presetId, extraPresets);
+      if (p) { updates.push(updatePayload(inst, p, withBrand(inst.settings && inst.settings.controls ? inst.settings : defaultSettings(p, brand), brand), comp)); }
+    });
+    return Object.assign(brandColors(brand), {
+      brand: clone(brand),
+      textRgb: hexToRgb01(brand.textColor).concat([1]),
+      mutedRgb: hexToRgb01(brand.mutedText || "#94A3B8").concat([1]),
+      borderRadius: brand.borderRadius != null ? Number(brand.borderRadius) : 14,
+      themeModeNum: modes[brand.mode] || 1,
+      updates: updates
+    });
+  }
+
+  /*
+   * A comp as a project of its own, for mfBuildAeProject and the exported
+   * script. spec: { name, width, height, fps, duration, brand, transparentBg,
+   * reduceProject, saveDialog }; instances: saasLayers entries, in play order.
+   * A modifier follows the template it animates. Modifiers on the user's own
+   * layers cannot travel; their names are in leftOut.
+   */
+  function projectKit(spec, instances, extraPresets) {
+    var comp = { width: Number(spec.width) || 1920, height: Number(spec.height) || 1080 }, items = [], leftOut = [], used = [], brand = spec.brand || defaultBrandTheme(), bg;
+    function add(inst) {
+      var p = getPreset(inst.presetId, extraPresets), item;
+      if (!p) { return; }
+      item = updatePayload(inst, p, inst.settings || defaultSettings(p, brand), comp);
+      delete item.instanceId;
+      item.targetLayerIndex = null;
+      if (Number(inst.endTime) > item.startTime) { item.endTime = Number(inst.endTime); }
+      items.push(item);
+    }
+    instances.forEach(function (inst) {
+      if (inst.mode === "modifier") { return; }
+      add(inst);
+      instances.forEach(function (m, i) { if (m.mode === "modifier" && m.layerIndex != null && m.layerIndex === inst.layerIndex) { used[i] = true; add(m); } });
+    });
+    instances.forEach(function (m, i) { if (m.mode === "modifier" && !used[i]) { leftOut.push(m.presetName || m.presetId); } });
+    bg = brand.mode === "light" ? "#F2F4F8" : (brand.mode === "brutalist" ? "#09090B" : "#0B0C10");
+    return Object.assign(brandColors(brand), {
+      compName: spec.name || "MotionForge SaaS Kit",
+      width: comp.width, height: comp.height, fps: Number(spec.fps) || 30, duration: Number(spec.duration) || 10,
+      transparentBg: !!spec.transparentBg,
+      brand: clone(brand),
+      bgColor: hexToRgb01(bg),
+      reduceProject: !!spec.reduceProject,
+      saveAepDialog: spec.saveDialog !== false,
+      items: items,
+      leftOut: leftOut
+    });
+  }
+
   /* ---------- Written details, for the panel's Details section ---------- */
 
-  /* "What's inside", "Use it for", "Good to know" and what can be changed, for any template. */
+  /*
+   * "What's inside", "Use it for", "Good to know" and what can be changed, for
+   * any template. A modifier has no contents of its own: animates says what it
+   * moves on the selected layer.
+   */
   function details(preset, settings) {
-    var c = contentsOf(preset), st = settings || defaultSettings(preset), b = null, inside = [], texts = 0;
+    var c = contentsOf(preset), st = settings || defaultSettings(preset), b = null, own = [], texts = 0, moves = { opacity: "Opacity", scale: "Scale", positionOffset: "Position", rotateX: "Tilt", rotateY: "Turn", rotateZ: "Rotation", blur: "Blur" };
     if (c && !c.isSample) {
       b = buildContents(preset, st);
-      inside = partsMod.inside(b);
+      own = partsMod.inside(b);
       b.layers.forEach(function (l) { if (l.t === "t") { texts++; } });
     }
     return {
-      inside: inside,
+      inside: own,
       layers: b ? b.layers.length : 0,
       textLayers: texts,
       size: b && !b.full ? [b.w, b.h] : null,
       full: !!(b && b.full),
       cutAt: b && b.mid != null ? b.mid : null,
+      seconds: effectiveDuration(preset, st),
+      loops: !!preset.loopDefault,
+      staggers: !!(b && b.lists),
+      data: !!preset.supportsCsv,
+      animates: b ? [] : outerMotion(preset, st).map(function (m) { return moves[m.prop]; }).concat(st.autoFloat ? ["A slow float"] : [], st.dofEnabled ? ["A camera with depth of field"] : []),
+      about: preset.description || "",
       bestFor: preset.bestFor || "",
       tip: preset.tip || "",
-      change: (preset.controls || []).map(function (k) { return k.label; })
+      change: (preset.controls || []).filter(function (k) { return k.key !== "tiltX" && k.key !== "tiltY" && k.key !== "borderRadius"; }).map(function (k) { return k.label; })
     };
   }
 
@@ -796,15 +895,6 @@
     return list;
   }
 
-  function staggerOffsets(count, stagger, order) {
-    if (seqMod && seqMod.offsets) {
-      return seqMod.offsets(count, { stagger: stagger || 0.06, order: order || "forward" });
-    }
-    var out = [], i;
-    for (i = 0; i < count; i++) { out.push(i * (stagger || 0.06)); }
-    return out;
-  }
-
   return {
     CATEGORIES: CATEGORIES,
     COMP_PRESETS: COMP_PRESETS,
@@ -824,7 +914,9 @@
     validatePreset: validatePreset,
     buildApplyPayload: buildApplyPayload,
     buildContents: buildContents,
-    contentsOf: contentsOf, playTime: playTime,
+    contentsOf: contentsOf,
+    playTime: playTime,
+    posterAt: posterAt,
     roleOf: roleOf,
     planSequence: planSequence,
     effectiveDuration: effectiveDuration,
@@ -832,10 +924,13 @@
     outerMotion: outerMotion,
     outerAt: outerAt,
     fitScale: fitScale,
+    updatePayload: updatePayload,
+    withBrand: withBrand,
+    brandPayload: brandPayload,
+    projectKit: projectKit,
     details: details,
     exportManifest: exportManifest,
     filterPresets: filterPresets,
-    staggerOffsets: staggerOffsets,
     hexToRgb01: hexToRgb01
   };
 });

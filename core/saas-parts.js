@@ -419,13 +419,27 @@
     return p;
   };
 
-  /* Repeats a group for each item, one after the other: o = { at, step, len, in, d } */
+  /* Which item of a list comes in when: 0 is first. Random is the same every time. */
+  function turns(n, order) {
+    var out = [], i, j, t, seed = 7;
+    for (i = 0; i < n; i++) { out.push(order === "reverse" ? n - 1 - i : (order === "center" ? Math.floor(Math.abs(i - (n - 1) / 2)) : i)); }
+    if (order === "random") {
+      for (i = n - 1; i > 0; i--) { seed = (seed * 16807) % 2147483647; j = seed % (i + 1); t = out[i]; out[i] = out[j]; out[j] = t; }
+    }
+    return out;
+  }
+
+  /*
+   * Repeats a group for each item, one after the other: o = { at, step, len, in, d }.
+   * The panel's Stagger and Stagger order settings work here.
+   */
   K.list = function (items, name, o, fn) {
-    var self = this, n = items.length, at = o.at == null ? 0.3 : o.at, len = o.len || 0.3, step = o.step == null ? 0.06 : o.step, room;
+    var self = this, n = items.length, at = o.at == null ? 0.3 : o.at, len = o.len || 0.3, step = (o.step == null ? 0.06 : o.step) * this.stagger.by, room, turn = turns(n, this.stagger.order);
     room = 1 - at - len;
+    if (n > 1) { this.lists = true; }
     if (n > 1 && step * (n - 1) > room) { step = Math.max(0, room / (n - 1)); }
     items.forEach(function (it, i) {
-      var an = {}, a = at + step * i;
+      var an = {}, a = at + step * turn[i];
       if (o.in !== "none") { an[o.in || "rise"] = [a, Math.min(1, a + len), o.d]; }
       self.g(name + (n > 1 ? " " + (i + 1) : ""), an, function (k) { fn.call(k, it, i, a, Math.min(1, a + len)); }, o.o);
     });
@@ -1224,7 +1238,7 @@
    * Returns null when there is nothing inside to build.
    */
   function build(preset, settings, opts) {
-    var d = contentsFor(preset), info, full, w, h, kit, env, fr, sz, sc;
+    var d = contentsFor(preset), info, full, w, h, kit, env, fr, sz, sc, out;
     if (!d) { return null; }
     opts = opts || {};
     info = d.isSample ? d.base : d.info; full = !!info.full; fr = opts.frame || {};
@@ -1241,9 +1255,13 @@
     };
     kit = new Kit(d, settings, env);
     kit.full = full;
+    /* A template with a Stagger control of its own reads that one itself. */
+    kit.stagger = { by: kit.c.stagger != null || !settings || settings.staggerPct == null ? 1 : clamp(Number(settings.staggerPct) / 100, 0, 4), order: settings && settings.staggerOrder };
     kit.cr = env.card && env.card.r != null ? (env.card.r === "pill" ? h / 2 : env.card.r) : Math.min(env.pal.radius * 1.5, h / 2);
     d.fn.call(kit, kit, kit.c, kit.w, kit.h);
-    return compile(kit, env);
+    out = compile(kit, env);
+    if (kit.lists) { out.lists = true; }
+    return out;
   }
 
   /* "Row 1", "Row 2", "Row 3" -> [["Row", 3]], in drawing order, for the panel's What's inside. */

@@ -53,6 +53,53 @@
     redoStack = [];
   }
 
+  /* ---------- SaaS Kit layers, the way the After Effects host treats them ---------- */
+
+  function newId() { return "inst-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5); }
+
+  function saasEntry(args, layerIndex, layerName) {
+    var b = args.build;
+    return {
+      instanceId: newId(),
+      layerIndex: layerIndex,
+      layerName: layerName,
+      presetId: args.presetId,
+      presetName: args.presetName,
+      mode: args.mode === "modifier" ? "modifier" : "component",
+      role: args.role || "scene",
+      visible: true,
+      startTime: Number(args.startTime) || 0,
+      duration: Number(args.duration) || 0.8,
+      endTime: Number(args.endTime) > 0 ? Number(args.endTime) : null,
+      mid: b && b.mid != null ? b.mid : null,
+      fit: b ? Number(args.fit) || 1 : null,
+      settings: clone((args.meta && args.meta.settings) || {})
+    };
+  }
+
+  function saasById(id) {
+    var i;
+    for (i = 0; i < demo.saasLayers.length; i++) { if (demo.saasLayers[i].instanceId === id) { return demo.saasLayers[i]; } }
+    return null;
+  }
+
+  /* A layer and the modifiers on it move together. */
+  function moveSaas(entry, to) {
+    var by = to - entry.startTime;
+    demo.saasLayers.forEach(function (x) {
+      if (x === entry || (x.mode === "modifier" && x.layerIndex === entry.layerIndex)) { x.startTime = Math.max(0, x.startTime + by); }
+    });
+    if (entry.endTime != null) { entry.endTime += by; }
+  }
+
+  function updateSaas(args) {
+    var x = saasById(args.instanceId), y;
+    if (!x) { throw new Error("Layer instance not found."); }
+    y = saasEntry(args, x.layerIndex, x.layerName);
+    x.settings = y.settings; x.duration = y.duration; x.startTime = y.startTime; x.role = y.role; x.mid = y.mid; x.fit = y.fit;
+    return x;
+  }
+
   function findDemo(t) {
     for (var i = 0; i < demo.props.length; i++) {
       if (demo.props[i].layerIndex === t.layerIndex && demo.props[i].path.join() === t.path.join()) { return demo.props[i]; }
@@ -92,75 +139,47 @@
         var target = demo.layers.filter(function (L) { return !args.targetLayerIndex || L.index === args.targetLayerIndex; })[0] || demo.layers[0];
         if (!target) { return Promise.reject(new Error("Select a layer to apply this modifier.")); }
         target.modifiers = target.modifiers || [];
-        var modEntry = {
-          instanceId: "inst-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5),
-          layerIndex: target.index,
-          layerName: target.name,
-          presetId: args.presetId,
-          presetName: args.presetName,
-          mode: "modifier",
-          visible: true,
-          startTime: Number(args.startTime) || 0,
-          duration: Number(args.duration) || 0.8,
-          settings: clone((args.meta && args.meta.settings) || {})
-        };
+        var modEntry = saasEntry(args, target.index, target.name);
         target.modifiers.push(modEntry);
         demo.saasLayers.push(modEntry);
         data = { mode: "modifier", applied: 1, skipped: [], created: [], instance: clone(modEntry) };
       } else {
         var idx = nextLayerId++;
         var layerName = "MF · " + (args.presetName || "SaaS Element");
-        var entry = {
-          instanceId: "inst-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5),
-          layerIndex: idx,
-          layerName: layerName,
-          presetId: args.presetId,
-          presetName: args.presetName,
-          mode: "component",
-          visible: true,
-          startTime: Number(args.startTime) || 0,
-          duration: Number(args.duration) || 0.8,
-          settings: clone((args.meta && args.meta.settings) || {})
-        };
+        var entry = saasEntry(args, idx, layerName);
         demo.layers.push({
           index: idx,
           name: layerName,
-          type: args.layerKind === "text" ? "text" : "shape",
+          type: "precomp",
           locked: false,
           inPoint: entry.startTime,
-          outPoint: Math.min(demo.comp.duration, entry.startTime + Math.max(2, entry.duration)),
+          outPoint: entry.endTime || demo.comp.duration,
           saasInstanceId: entry.instanceId,
           modifiers: []
         });
         demo.saasLayers.push(entry);
-        data = { mode: "component", applied: 1, skipped: [], created: [{ index: idx, name: layerName }], instance: clone(entry) };
+        data = { mode: "component", applied: 1, skipped: [], missingFonts: [], created: [{ index: idx, name: layerName }], instance: clone(entry) };
       }
     } else if (fn === "mfUpdateSaasLayer") {
-      args = args || {};
-      var found = null;
-      for (i = 0; i < demo.saasLayers.length; i++) {
-        if (demo.saasLayers[i].instanceId === args.instanceId) { found = demo.saasLayers[i]; break; }
-      }
-      if (!found) { return Promise.reject(new Error("Layer instance not found.")); }
-      if (!args.silentUndo) { snapshot("Update " + found.presetName); }
-      found.settings = clone(args.settings || found.settings);
-      found.duration = Number(args.settings && args.settings.duration) || found.duration;
-      if (args.startTime != null) { found.startTime = Math.max(0, Number(args.startTime) || 0); }
-      data = { updated: 1, instance: clone(found) };
+      if (!args.silentUndo) { snapshot("Update " + (args.presetName || "layer")); }
+      try { data = { updated: 1, missingFonts: [], instance: clone(updateSaas(args)) }; } catch (eu) { return Promise.reject(eu); }
     } else if (fn === "mfDuplicateSaasLayer") {
-      args = args || {};
-      var orig = null;
-      for (i = 0; i < demo.saasLayers.length; i++) {
-        if (demo.saasLayers[i].instanceId === args.instanceId) { orig = demo.saasLayers[i]; break; }
-      }
+      var orig = saasById(args.instanceId);
       if (!orig) { return Promise.reject(new Error("Layer not found.")); }
+      if (orig.mode === "modifier") { return Promise.reject(new Error("A modifier's keyframes would collide on \"" + orig.layerName + "\"; apply the preset to another layer instead")); }
       snapshot("Duplicate " + orig.presetName);
       var dup = clone(orig);
-      dup.instanceId = "inst-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
+      dup.instanceId = newId();
       dup.layerIndex = nextLayerId++;
-      dup.startTime = Math.min(demo.comp.duration - 0.5, (Number(orig.startTime) || 0) + 0.45);
+      dup.startTime = Math.min(demo.comp.duration - 0.5, orig.startTime + 0.45);
+      if (dup.endTime != null) { dup.endTime += dup.startTime - orig.startTime; }
       dup.layerName = orig.layerName + " Copy";
       demo.saasLayers.push(dup);
+      demo.saasLayers.filter(function (m) { return m.mode === "modifier" && m.layerIndex === orig.layerIndex; }).forEach(function (m) {
+        m = clone(m); m.instanceId = newId(); m.layerIndex = dup.layerIndex; m.layerName = dup.layerName; m.startTime += dup.startTime - orig.startTime;
+        demo.saasLayers.push(m);
+      });
+      demo.layers.push({ index: dup.layerIndex, name: dup.layerName, type: "precomp", locked: false, inPoint: dup.startTime, outPoint: demo.comp.duration, saasInstanceId: dup.instanceId, modifiers: [] });
       data = { duplicated: 1, instance: clone(dup) };
     } else if (fn === "mfReorderSaasLayer") {
       args = args || {};
@@ -187,16 +206,18 @@
       }
       data = data || { visible: true };
     } else if (fn === "mfAutoSequenceSaas") {
-      args = args || {};
-      var gap = Math.max(0.05, Number(args.gap) || 0.35);
+      var own = demo.saasLayers.filter(function (x) { return x.mode === "component"; });
+      var plan = MF.saas.planSequence(own, args && args.gap, demo.comp.duration);
       snapshot("Auto-sequence timeline");
-      var cursorT = 0;
-      for (i = 0; i < demo.saasLayers.length; i++) {
-        demo.saasLayers[i].startTime = Math.round(cursorT * 100) / 100;
-        cursorT += Math.max(0.4, (Number(demo.saasLayers[i].duration) || 0.8) * 0.65) + gap;
-      }
-      if (cursorT + 1.5 > demo.comp.duration) { demo.comp.duration = Math.ceil(cursorT + 1.5); }
-      data = { sequenced: demo.saasLayers.length, duration: demo.comp.duration };
+      own.forEach(function (x, k) {
+        moveSaas(x, plan.starts[k]);
+        if (plan.ends[k] != null) { x.endTime = plan.ends[k]; }
+      });
+      demo.comp.duration = plan.duration;
+      data = {
+        sequenced: own.length, duration: demo.comp.duration,
+        skipped: demo.saasLayers.filter(function (x) { return x.mode === "modifier"; }).map(function (x) { return { name: x.presetName, reason: "modifier stays on its layer" }; })
+      };
     } else if (fn === "mfClearSaasLayers") {
       snapshot("Clear timeline");
       demo.saasLayers = [];
@@ -210,53 +231,11 @@
       if (args.fps) { demo.comp.fps = Math.max(12, Math.min(120, Number(args.fps))); }
       if (args.duration) { demo.comp.duration = Math.max(2, Math.min(120, Number(args.duration))); }
       data = clone(demo.comp);
-    } else if (fn === "mfImportSaasAep") {
-      args = args || {};
-      snapshot("Import .AEP " + (args.presetName || "Template"));
-      demo.importedAssets = demo.importedAssets || {};
-      var assetKey = String(args.aepPath || args.presetId || "template");
-      var reused = !!demo.importedAssets[assetKey];
-      demo.importedAssets[assetKey] = "_SaaS_Kit_Assets / " + (args.presetName || args.presetId);
-      var impIdx = nextLayerId++;
-      var impName = "AEP · " + (args.presetName || "SaaS Element");
-      var impEntry = {
-        instanceId: "inst-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5),
-        layerIndex: impIdx,
-        layerName: impName,
-        presetId: args.presetId,
-        presetName: args.presetName,
-        mode: args.mode || "component",
-        engineMode: "import-aep",
-        aepPath: args.aepPath || "",
-        visible: true,
-        startTime: Number(args.startTime) || 0,
-        duration: Number(args.duration) || 0.8,
-        settings: clone((args.meta && args.meta.settings) || {})
-      };
-      demo.layers.push({
-        index: impIdx,
-        name: impName,
-        type: "precomp",
-        locked: false,
-        inPoint: impEntry.startTime,
-        outPoint: Math.min(demo.comp.duration, impEntry.startTime + Math.max(2, impEntry.duration)),
-        saasInstanceId: impEntry.instanceId,
-        modifiers: []
-      });
-      demo.saasLayers.push(impEntry);
-      data = { mode: "import-aep", reused: reused, assetFolder: demo.importedAssets[assetKey], applied: 1, skipped: [], created: [{ index: impIdx, name: impName }], instance: clone(impEntry) };
     } else if (fn === "mfApplyBrandKitAll") {
-      args = args || {};
       snapshot("Apply Brand Kit to All");
-      var brandPatch = args.brand || {};
-      var updatedCount = 0;
-      for (i = 0; i < demo.saasLayers.length; i++) {
-        demo.saasLayers[i].settings = demo.saasLayers[i].settings || {};
-        demo.saasLayers[i].settings.brand = Object.assign({}, demo.saasLayers[i].settings.brand || {}, brandPatch);
-        if (brandPatch.borderRadius != null) { demo.saasLayers[i].settings.borderRadius = Number(brandPatch.borderRadius); }
-        updatedCount++;
-      }
-      data = { updated: updatedCount };
+      var redone = 0;
+      ((args && args.updates) || []).forEach(function (u) { try { updateSaas(u); redone++; } catch (eb) { skipped.push({ name: u.presetName, reason: eb.message }); } });
+      data = { updated: 0, rebuilt: redone, skipped: skipped, missingFonts: [] };
     } else if (fn === "mfExportSelectedAep") {
       args = args || {};
       data = { exported: true, reduced: args.reduceProject !== false, compName: demo.comp.name, layers: demo.saasLayers.length };
@@ -304,17 +283,17 @@
         width: args.width || demo.comp.width,
         height: args.height || demo.comp.height,
         fps: args.fps || demo.comp.fps,
-        layers: (args.items || []).length
+        layers: (args.items || []).length,
+        skipped: [],
+        missingFonts: []
       };
     } else if (fn === "mfRemoveSaasLayer") {
-      args = args || {};
-      snapshot("Remove SaaS layer");
-      demo.saasLayers = demo.saasLayers.filter(function (x) {
-        return x.instanceId !== args.instanceId && x.layerIndex !== args.layerIndex;
-      });
-      demo.layers = demo.layers.filter(function (L) {
-        return L.index === 1 || (L.saasInstanceId !== args.instanceId && L.index !== args.layerIndex);
-      });
+      var gone = saasById(args && args.instanceId);
+      if (!gone) { return Promise.reject(new Error("Layer not found.")); }
+      snapshot("Remove " + gone.presetName);
+      /* A template takes the modifiers on its layer with it; a modifier leaves its layer alone. */
+      demo.saasLayers = demo.saasLayers.filter(function (x) { return x !== gone && (gone.mode === "modifier" || x.layerIndex !== gone.layerIndex); });
+      if (gone.mode !== "modifier") { demo.layers = demo.layers.filter(function (L) { return L.index !== gone.layerIndex; }); }
       data = { removed: 1 };
     } else if (fn === "mfSetCompTime") {
       demo.comp.time = Math.max(0, Math.min(demo.comp.duration, Number(args && args.time) || 0));

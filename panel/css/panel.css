@@ -444,14 +444,14 @@ main.view-saas {
 /* Brand Theme Sync Bar */
 .saas-brand-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 7px 10px;
   margin-bottom: 10px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r);
-  overflow-x: auto;
 }
 .saas-brand-label {
   font-size: 11px;
@@ -463,7 +463,9 @@ main.view-saas {
   display: flex;
   align-items: center;
   gap: 4px;
-  flex: 1;
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-x: auto;
 }
 .saas-brand-btn {
   appearance: none;
@@ -519,22 +521,22 @@ main.view-saas {
   font-size: 11px;
 }
 
-/* Category Navigation Rail */
+/* Categories: all of them in view, on as many rows as they need (one scrolling row in a narrow panel). */
 .saas-cats {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  padding-bottom: 10px;
-  margin-bottom: 10px;
+  gap: 2px 3px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
   border-bottom: 1px solid var(--line);
-  overflow-x: auto;
 }
 .saas-cat-btn {
   appearance: none;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 9px;
+  padding: 4px 8px;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--r);
@@ -637,6 +639,16 @@ main.view-saas {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.saas-card-desc {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-dim);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 2.8em;
 }
 .saas-card-meta {
   font-size: 10.5px;
@@ -1035,7 +1047,7 @@ main.view-saas {
   background: var(--accent-soft);
 }
 
-/* High-Density Template List View (all 108 templates scannable + draggable) */
+/* List view: one line of what it is for and one of what is inside */
 .saas-list-view {
   flex: 1;
   min-height: 0;
@@ -1048,7 +1060,7 @@ main.view-saas {
 
 .saas-list-row {
   display: grid;
-  grid-template-columns: 24px 74px minmax(140px, 1.2fr) minmax(140px, 1fr) auto;
+  grid-template-columns: 26px 74px minmax(140px, 1.2fr) minmax(140px, 1fr) auto;
   align-items: center;
   gap: 10px;
   padding: 6px 10px;
@@ -1106,6 +1118,13 @@ main.view-saas {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.saas-list-inside {
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 1px;
+}
 .saas-list-actions {
   display: inline-flex;
   align-items: center;
@@ -1154,10 +1173,10 @@ main.view-saas {
   font-size: 11px;
 }
 
-/* 5-Tab Advanced Inspector */
+/* Inspector */
 .saas-insp-tabs {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, auto);
   gap: 2px;
   padding: 2px;
   background: var(--surface);
@@ -1190,6 +1209,32 @@ main.view-saas {
   gap: 4px;
 }
 
+/* Details of a template */
+.saas-det-about {
+  margin: 4px 0 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.saas-det { padding: 9px 0 2px; border-top: 1px solid var(--line); margin-top: 7px; }
+.saas-det-head { margin: 0 0 5px; font-size: 11px; font-weight: 600; color: var(--text); }
+.saas-det p { margin: 0 0 6px; font-size: 11.5px; line-height: 1.5; color: var(--text-dim); }
+.saas-det-parts { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; padding: 0; list-style: none; }
+.saas-det-parts li {
+  padding: 2px 7px;
+  font-size: 11px;
+  color: var(--text-dim);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.saas-det-facts { display: grid; grid-template-columns: 74px 1fr; gap: 4px 10px; margin: 0 0 4px; font-size: 11.5px; line-height: 1.45; }
+.saas-det-facts dt { color: var(--text-faint); }
+.saas-det-facts dd { margin: 0; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.saas-det-note { margin: 2px 0 8px; font-size: 11px; line-height: 1.5; color: var(--text-dim); }
+.saas-kit-items { flex-direction: column; max-height: 180px; overflow-y: auto; }
+
 .saas-mini-curve {
   display: block;
   width: 100%;
@@ -1216,29 +1261,6 @@ main.view-saas {
   border-radius: 4px;
   margin-bottom: 6px;
   font-variant-numeric: tabular-nums;
-}
-
-.saas-ae-code {
-  margin: 0 0 8px;
-  padding: 8px;
-  background: #0d0e12;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  color: #cbd5e1;
-  font: 10px/1.45 var(--mono);
-  max-height: 155px;
-  overflow: auto;
-  white-space: pre;
-}
-
-.saas-ae-meta {
-  font-family: var(--mono);
-  font-size: 10px;
-  color: var(--text-faint);
-  margin-bottom: 6px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .saas-sync-btn {
@@ -1313,6 +1335,7 @@ main.view-saas {
     grid-template-columns: 20px 58px minmax(100px, 1fr) auto;
   }
   .saas-list-meta { display: none; }
+  .saas-cats { flex-wrap: nowrap; overflow-x: auto; }
   .saas-pane-studio,
   .expr-pane-studio {
     overflow: visible;
@@ -1743,8 +1766,9 @@ main.view-expressions {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
+/* Hundreds of cards: the same colour without the blur, which would cost every scroll. */
 .saas-card,
-.saas-list-row,
+.saas-list-row { background: var(--glass-surface); border-color: var(--glass-line); }
 .saas-layer-row,
 .expr-card,
 .expr-stage-card,

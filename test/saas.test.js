@@ -157,6 +157,56 @@ test("payloads carry the switches the host needs, and the script says how to run
   assert.ok(kit.items[0].build.layers.length > 1);
 });
 
+test("an applied layer is rebuilt from its drop time, in any brand kit", () => {
+  const p = saas.getPreset("ui-browser-pop"), st = Object.assign(saas.defaultSettings(p), { delay: 0.5 });
+  const inst = { instanceId: "i1", mode: "component", presetId: p.id, startTime: 2.5, layerIndex: 3, settings: st };
+  const again = saas.updatePayload(inst, p, Object.assign({}, st, { delay: 1 }), { width: 1920, height: 1080 });
+  assert.deepEqual([again.instanceId, again.startTime], ["i1", 3], "the old delay goes, the new one counts from the same drop time");
+
+  const light = saas.BRAND_THEMES.find((b) => b.mode === "light"), mod = { instanceId: "i2", mode: "modifier", presetId: "type-blur-sharp", startTime: 1, layerIndex: 5, settings: saas.defaultSettings(saas.getPreset("type-blur-sharp")) };
+  const kit = saas.brandPayload(light, [inst, mod], { width: 1080, height: 1920 });
+  assert.equal(kit.themeModeNum, 2);
+  assert.deepEqual(kit.updates.map((u) => u.instanceId), ["i1"], "a modifier has no colours to change");
+  assert.equal(kit.updates[0].meta.settings.brand.primaryColor, light.primaryColor);
+  assert.equal(kit.updates[0].startTime, 2.5);
+  assert.equal(st.brand.mode, "dark", "the settings passed in stay as they were");
+});
+
+test("a project kit keeps each modifier behind the template it moves and says what stays behind", () => {
+  const make = (id, more) => Object.assign({ instanceId: id, presetId: id, presetName: saas.getPreset(id).name, mode: "component", startTime: 0, settings: saas.defaultSettings(saas.getPreset(id)) }, more);
+  const kit = saas.projectKit({ name: "Promo", width: 1080, height: 1920, fps: 25, duration: 12, brand: saas.defaultBrandTheme() }, [
+    make("ui-browser-pop", { layerIndex: 4 }), make("data-kpi-counter", { layerIndex: 2, startTime: 3, endTime: 7.5 }),
+    make("type-blur-sharp", { mode: "modifier", layerIndex: 4, startTime: 1 }), make("cam-auto-zoom", { mode: "modifier", layerIndex: 9 })
+  ]);
+  assert.deepEqual(kit.items.map((i) => i.presetId), ["ui-browser-pop", "type-blur-sharp", "data-kpi-counter"]);
+  assert.equal(kit.items[2].endTime, 7.5);
+  assert.deepEqual(kit.leftOut, [saas.getPreset("cam-auto-zoom").name]);
+  assert.deepEqual([kit.compName, kit.width, kit.height, kit.fps, kit.duration], ["Promo", 1080, 1920, 25, 12]);
+});
+
+test("a transition dropped at the playhead covers the cut right there", () => {
+  const tr = saas.getPreset("tr-glass-wipe"), st = saas.defaultSettings(tr);
+  const p = saas.buildApplyPayload(tr, st, { mode: "component", startTime: 4, onCut: true });
+  assert.ok(Math.abs(p.startTime + p.build.mid - 4) < 1e-6);
+  const scene = saas.getPreset("ui-browser-pop");
+  assert.equal(saas.buildApplyPayload(scene, saas.defaultSettings(scene), { mode: "component", startTime: 4, onCut: true }).startTime, 4);
+});
+
+test("Stagger and Stagger order change when list items come in", () => {
+  const p = saas.getPreset("ui-browser-pop"), base = saas.defaultSettings(p);
+  const starts = (more) => {
+    const b = saas.buildContents(p, Object.assign({}, base, more), { width: 1920, height: 1080 });
+    assert.equal(b.lists, true);
+    return b.layers.filter((l) => l.t === "t" && /^Roadmap row \d+\/0$/.test(l.id)).map((l) => l.k.o[0][0]);
+  };
+  const normal = starts({}), wide = starts({ staggerPct: 200 }), back = starts({ staggerOrder: "reverse" }), none = starts({ staggerPct: 0 });
+  assert.ok(normal.length >= 4 && normal.every((t, i) => !i || t > normal[i - 1]));
+  assert.ok(wide[1] - wide[0] > normal[1] - normal[0]);
+  assert.deepEqual(back, normal.slice().reverse());
+  assert.ok(none.every((t) => t === none[0]));
+  assert.deepEqual(starts({ staggerOrder: "random" }), starts({ staggerOrder: "random" }));
+});
+
 test("core/presets accepts saved kind: saas entries for library export/import", () => {
   const entry = {
     schemaVersion: 1,

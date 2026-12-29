@@ -1210,6 +1210,7 @@ function mfSaasPublic(layer, item) {
     visible: item.mode === "component" ? layer.enabled !== false : true,
     locked: layer.locked === true,
     startTime: item.startTime,
+    endTime: item.mode === "component" ? layer.outPoint : null,
     duration: item.duration,
     settings: item.settings
   };
