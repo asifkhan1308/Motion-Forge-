@@ -199,6 +199,18 @@
 
   /* ---------- Physics / Easing Evaluator ---------- */
 
+  /* A spring and the time it takes to settle, which is slow to find and asked for on every frame. */
+  var springs = {}, springCount = 0;
+  function springOf(duration, bounce, mass) {
+    var id = duration + "/" + bounce + "/" + mass, phys;
+    if (!Object.prototype.hasOwnProperty.call(springs, id)) {
+      if (springCount++ > 200) { springs = {}; springCount = 0; }
+      phys = springMod.fromPerceptual({ duration: duration, bounce: bounce, mass: mass });
+      springs[id] = { phys: phys, span: Math.max(0.25, springMod.settleTime(phys, 0)) };
+    }
+    return springs[id];
+  }
+
   function evaluateProgress(settings, u) {
     if (u <= 0) { return 0; }
     if (u >= 1) { return 1; }
@@ -210,16 +222,18 @@
       curve = easingMod.reverse(curve);
     }
 
+    /* In + Out: the same move mirrored, so it starts as gently as it lands. */
+    if (dir === "in-out") {
+      var half = Object.assign({}, settings, { speedDirection: "in", anticipation: false });
+      return u < 0.5 ? (1 - evaluateProgress(half, 1 - 2 * u)) / 2 : (1 + evaluateProgress(half, 2 * u - 1)) / 2;
+    }
+
     var p;
     if ((profId === "snappy-spring" || profId === "bouncy" || profId === "elastic-pop") && springMod) {
       var bounce = profId === "elastic-pop" ? 0.46 : (profId === "bouncy" ? 0.34 : 0.14);
       bounce = Math.min(0.75, Math.max(0, bounce + (Number(settings.overshoot) || 0) * 0.035));
-      var phys = springMod.fromPerceptual({
-        duration: Math.max(0.2, Number(settings.duration) || 0.8),
-        bounce: bounce,
-        mass: Number(settings.springMass) || 1
-      });
-      var tSpan = Math.max(0.25, springMod.settleTime(phys, 0));
+      var sp = springOf(Math.max(0.2, Number(settings.duration) || 0.8), bounce, Number(settings.springMass) || 1);
+      var phys = sp.phys, tSpan = sp.span;
       p = springMod.progress(phys, 0, u * tSpan);
       if (dir === "out") { p = 1 - springMod.progress(phys, 0, (1 - u) * tSpan); }
     } else if (easingMod) {
@@ -237,6 +251,103 @@
       p -= Math.sin((u / 0.2) * Math.PI) * 0.08;
     }
     return p;
+  }
+
+  /* ---------- The same progress as keyframes ---------- */
+
+  /* The bezier that follows samples g (0-1 over 0-1) best; flat0 and flat1 say it starts or lands at rest. */
+  function fitCurve(g, flat0, flat1) {
+    var starts = [[0.16, 1, 0.3, 1], [0.45, 0, 0.55, 1], [0.6, 0.1, 0.8, 0.4]], best = null, bestErr = Infinity, n = g.length - 1;
+    function read(x) { var i = Math.min(n - 1, Math.floor(x * n)); return g[i] + (g[i + 1] - g[i]) * (x * n - i); }
+    function error(c) {
+      var e = 0, j, s, m, x, y, px = 0, d;
+      for (j = 1; j <= 30; j++) {
+        s = j / 30; m = 1 - s;
+        x = 3 * m * m * s * c[0] + 3 * m * s * s * c[2] + s * s * s;
+        y = 3 * m * m * s * c[1] + 3 * m * s * s * c[3] + s * s * s;
+        d = y - read(x);
+        e += d * d * (x - px); px = x;
+      }
+      return e;
+    }
+    starts.forEach(function (c0) {
+      var c = c0.slice(), step = 0.2, err, i, d, was, e;
+      if (flat0) { c[1] = 0; }
+      if (flat1) { c[3] = 1; }
+      err = error(c);
+      while (step > 0.002) {
+        was = err;
+        for (i = 0; i < 4; i++) {
+          if ((i === 1 && flat0) || (i === 3 && flat1)) { continue; }
+          for (d = -1; d <= 1; d += 2) {
+            var next = c.slice();
+            next[i] = i % 2 ? Math.max(-0.2, Math.min(1.6, next[i] + d * step)) : Math.max(0.01, Math.min(0.99, next[i] + d * step));
+            e = error(next);
+            if (e < err) { err = e; c = next; }
+          }
+        }
+        if (err >= was - 1e-12) { step /= 2; }
+      }
+      if (err < bestErr) { bestErr = err; best = c; }
+    });
+    return best.map(function (v) { return Math.round(v * 1e4) / 1e4; });
+  }
+
+  var fitted = {}, fittedCount = 0;
+
+  /*
+   * evaluateProgress() as the stretches After Effects needs, one keyframe
+   * apart: { u0, p0, u1, p1, c }, c being the curve in between. free turns
+   * back where a spring, overshoot or anticipation does; held stops at its
+   * end, for values that cannot go past it (opacity, blur).
+   */
+  function progressKeys(settings) {
+    var id = JSON.stringify([settings.easingProfile, settings.curve, settings.speedDirection, settings.overshoot, settings.springMass, settings.duration, !!settings.anticipation]);
+    var N = 480, f = [], i, turns = [0], last, a, b, out;
+    if (Object.prototype.hasOwnProperty.call(fitted, id)) { return fitted[id]; }
+    for (i = 0; i <= N; i++) { f.push(evaluateProgress(settings, i / N)); }
+    for (i = 1; i < N; i++) {
+      last = turns[turns.length - 1];
+      if ((f[i] - f[i - 1]) * (f[i + 1] - f[i]) > 0 || f[i + 1] === f[i]) { continue; }
+      /* Swings nobody can see are left out. */
+      if (Math.abs(f[i] - f[last]) > 0.006 && Math.abs(f[i] - 1) > 0.003 && turns.length < 6) { turns.push(i); }
+    }
+    turns.push(N);
+    function stretch(i0, i1, flat0, flat1) {
+      var g = [], j, d = f[i1] - f[i0];
+      for (j = i0; j <= i1; j++) { g.push((f[j] - f[i0]) / d); }
+      return { u0: i0 / N, p0: f[i0], u1: i1 / N, p1: f[i1], c: fitCurve(g, flat0, flat1) };
+    }
+    if (turns.length === 2 && settings.speedDirection !== "in-out" && !/spring|bouncy|elastic/.test(settings.easingProfile || "") && !(Number(settings.overshoot) > 0)) {
+      a = (settings.curve || [0.16, 1, 0.3, 1]).slice();
+      if (settings.speedDirection === "out" && easingMod && easingMod.reverse) { a = easingMod.reverse(a); }
+      out = [{ u0: 0, p0: 0, u1: 1, p1: 1, c: a }];
+      out = { free: out, held: out };
+    } else {
+      out = { free: [], held: [] };
+      for (i = 1; i < turns.length; i++) { out.free.push(stretch(turns[i - 1], turns[i], i > 1, i < turns.length - 1)); }
+      for (a = 0; f[a + 1] <= 0; a++) { /* still behind the start */ }
+      for (b = a + 1; b < N && f[b] < 0.9995; b++) { /* on the way */ }
+      f[a] = 0; f[b] = 1;
+      out.held.push(stretch(a, b, false, false));
+    }
+    if (fittedCount++ > 200) { fitted = {}; fittedCount = 0; }
+    fitted[id] = out;
+    return out;
+  }
+
+  /* Progress at u as those keyframes play it. */
+  function progressAt(keys, u) {
+    var i, k, fn;
+    if (u <= keys[0].u0) { return keys[0].p0; }
+    for (i = 0; i < keys.length; i++) {
+      k = keys[i];
+      if (u < k.u1) {
+        fn = easingMod.cubicBezier(k.c[0], k.c[1], k.c[2], k.c[3]);
+        return k.p0 + (k.p1 - k.p0) * fn((u - k.u0) / (k.u1 - k.u0));
+      }
+    }
+    return keys[keys.length - 1].p1;
   }
 
   /* ---------- Declarative JSON Schema Validation ---------- */
@@ -306,6 +417,13 @@
 
   function contentsOf(preset) { return partsMod ? partsMod.contentsFor(preset) : null; }
 
+  /* How a template sits in the comp: behind everything, over a cut, or in its turn. */
+  function roleOf(preset) {
+    var c = contentsOf(preset);
+    if (preset.category === "backgrounds") { return "background"; }
+    return c && !c.isSample && c.info.mid != null ? "transition" : "scene";
+  }
+
   /* Seconds the template really runs, Speed % included. */
   function effectiveDuration(preset, settings) {
     var d = Math.max(0.1, Number(settings.duration) || preset.defaultDuration || 0.8);
@@ -323,7 +441,6 @@
   function outerMotion(preset, settings) {
     var kf = preset.keyframes || {}, tr = kf.tracks || {}, out = [], c = contentsOf(preset);
     var intensity = Math.max(0.1, Math.min(2.5, Number(settings.intensity) || 1));
-    var ov = Math.max(0, Math.min(10, Number(settings.overshoot) || 0));
     function add(prop, from, to, spatial) { out.push({ prop: prop, from: from, to: to, spatial: !!spatial }); }
     /* Full-frame transitions move their own panels; the layer itself stays put. */
     if (c && c.info.full && c.info.mid != null) { return out; }
@@ -333,7 +450,6 @@
       add("scale",
         tr.scale.from.map(function (v) { return resolveExprValue(v, settings); }),
         tr.scale.to.map(function (v) { return resolveExprValue(v, settings); }));
-      if (ov > 0 && out[out.length - 1].to.length >= 2) { out[out.length - 1].overshoot = ov; }
     }
     if ((tr.positionX || tr.positionY) && !(c && c.info.full)) {
       add("positionOffset",
@@ -352,11 +468,14 @@
     return out;
   }
 
+  function stopsAtEnd(prop) { return prop === "opacity" || prop === "blur"; }
+
   /* The same moves read at u (0-1 of the length), for the preview. */
   function outerAt(preset, settings, u) {
-    var p = evaluateProgress(settings, Math.max(0, Math.min(1, u / enterShare(preset))));
+    var x = Math.max(0, Math.min(1, u / enterShare(preset))), keys = progressKeys(settings), free = progressAt(keys.free, x), held = progressAt(keys.held, x), p;
     var m = { opacity: 1, sx: 1, sy: 1, dx: 0, dy: 0, rx: 0, ry: 0, rz: 0, blur: 0 };
     outerMotion(preset, settings).forEach(function (t) {
+      p = stopsAtEnd(t.prop) ? held : free;
       function v(i) { return t.from[i] + (t.to[i] - t.from[i]) * p; }
       var n = typeof t.from === "number" ? t.from + (t.to - t.from) * p : 0;
       if (t.prop === "opacity") { m.opacity = Math.max(0, Math.min(1, n / 100)); }
@@ -376,24 +495,72 @@
     return Math.min(Math.min(W, H) / 1080, 0.92 * W / w, 0.92 * H / h);
   }
 
-  /* The compiled inside of a template, sized for the comp when it fills the frame. */
+  /*
+   * The compiled inside of a template: a full frame at the comp's own size, a
+   * card at its HD size or, in a comp above HD, enlarged so it stays sharp.
+   */
   function buildContents(preset, settings, comp) {
     var c = contentsOf(preset);
     if (!c) { return null; }
+    var size = partsMod.sizeOf(preset, settings);
     var rows = preset.supportsCsv ? parseChartData(settings.csvData) : [], own = rows.length > 0 && String(settings.csvData).trim() !== preset.defaultCsv;
-    return partsMod.build(preset, settings, { frame: comp, own: own, rows: rows.length ? rows : parseChartData(preset.defaultCsv) });
+    return partsMod.build(preset, settings, { frame: comp, scale: size.full ? 1 : fitScale(size.w, size.h, comp), own: own, rows: rows.length ? rows : parseChartData(preset.defaultCsv) });
   }
+
+  /*
+   * Where mfAutoSequenceSaas puts each layer, worked out the same way for the
+   * preview. items: [{ role, startTime, duration, mid, fit, settings }] in list
+   * order. Returns { starts, ends (null: untouched), duration }.
+   */
+  function planSequence(items, gap, compDuration) {
+    var scenes = [], over = [], back = [], taken = [], cursor = 0, n, starts = [], ends = [], tail;
+    gap = Math.max(0.05, Number(gap) || 0.35);
+    items.forEach(function (it, i) {
+      ends[i] = null;
+      if (it.role === "background") { back.push(i); }
+      else if (it.role === "transition") { over.push({ i: i, before: scenes.length, cut: 0 }); }
+      else { scenes.push(i); }
+    });
+    if (scenes.length < 2 && over.length) {
+      scenes = items.map(function (it, i) { return i; }).filter(function (i) { return items[i].role !== "background"; });
+      over = [];
+    }
+    if (!scenes.length) { scenes = back; back = []; }
+    n = scenes.length - 1;
+    over.forEach(function (t) {
+      for (var j = 1; j <= n && !t.cut; j++) { if (Math.abs(items[scenes[j]].startTime - (items[t.i].startTime + (items[t.i].mid || 0))) < 0.05) { t.cut = j; taken[j] = t; } }
+    });
+    over.forEach(function (t) {
+      for (var j = 0, at; j < n && !t.cut; j++) {
+        at = (Math.max(1, Math.min(n, t.before)) - 1 + j) % n + 1;
+        if (!taken[at]) { t.cut = at; taken[at] = t; }
+      }
+    });
+    scenes.forEach(function (i, k) {
+      var it = items[i], hold = Number(it.settings && it.settings.holdTime);
+      starts[i] = Math.round(cursor * 100) / 100;
+      cursor = starts[i] + (it.fit == null ? Math.max(0.4, it.duration * 0.65) + gap : it.duration + (hold >= 0 ? hold : 0.6) + gap) + (taken[k + 1] ? items[taken[k + 1].i].mid || 0 : 0);
+    });
+    over.forEach(function (t) {
+      if (t.cut) { starts[t.i] = Math.max(0, starts[scenes[t.cut]] - (items[t.i].mid || 0)); }
+      else { starts[t.i] = cursor; cursor += items[t.i].duration; }
+    });
+    if (scenes.length) {
+      tail = items[scenes[n]].fit == null ? 1.5 : 0.5;
+      if (cursor + tail > compDuration) { compDuration = Math.ceil(cursor + tail); }
+    }
+    scenes.forEach(function (i, k) { if (items[i].fit != null && items[i].role !== "transition") { ends[i] = k < n ? starts[scenes[k + 1]] : compDuration; } });
+    back.forEach(function (i) { starts[i] = 0; ends[i] = compDuration; });
+    return { starts: starts, ends: ends, duration: compDuration };
+  }
+
+  function scaled(v, by) { return typeof v === "number" ? v * by : v.map(function (n) { return n * by; }); }
 
   function buildApplyPayload(preset, settings, dropOpts) {
     dropOpts = dropOpts || {};
     var dur = effectiveDuration(preset, settings);
     var delay = Math.max(0, Number(settings.delay) || 0);
     var startTime = Math.max(0, (Number(dropOpts.startTime) || 0) + delay);
-    var curve = (settings.curve || preset.easing || [0.16, 1, 0.3, 1]).slice();
-    if (settings.speedDirection === "out" && easingMod && easingMod.reverse) {
-      curve = easingMod.reverse(curve);
-    }
-
     var kf = preset.keyframes || {};
     var mode = dropOpts.mode || (preset.type === "modifier" ? "modifier" : "component");
     var brand = settings.brand || defaultBrandTheme();
@@ -402,20 +569,32 @@
     var headline = ctrl.headline || ctrl.metricLabel || ctrl.toastTitle || ctrl.buttonLabel || ctrl.promptText || ctrl.urlText || ctrl.proPrice || preset.name;
     var subtext = ctrl.toastSub || ctrl.kpiTrend || ctrl.statusLabel || ctrl.wordsList || ctrl.subtext || "";
 
+    var cont = contentsOf(preset);
+    var build = mode !== "modifier" && cont && !cont.isSample ? buildContents(preset, settings, dropOpts.comp) : null;
+    /* px: comp pixels per HD pixel, for moves; fit: what is left to scale the layer by once the contents are built. */
+    var px = !build ? 1 : (build.full ? build.sc : fitScale(build.w / build.sc, build.h / build.sc, dropOpts.comp));
+    var fit = !build || build.full ? 1 : Math.round(px / build.sc * 1e4) / 1e4;
+    if (build) { delete build.css; }
+
     var enterDur = dur * enterShare(preset);
     var tracks = outerMotion(preset, settings).map(function (m) {
-      var delta = typeof m.from === "number" ? m.to - m.from : m.to.map(function (v, idx) { return v - m.from[idx]; });
-      var ease = easingMod ? easingMod.toAeEase(curve, delta, enterDur, m.spatial) : { outEase: [{ speed: 0, influence: 16 }], inEase: [{ speed: 0, influence: 70 }] };
-      var t = { prop: m.prop, spatial: m.spatial, from: m.from, to: m.to, t0: startTime, t1: startTime + enterDur, outEase: ease.outEase, inEase: ease.inEase };
-      if (m.overshoot) { t.overshoot = m.overshoot; }
+      if (px !== 1 && (m.prop === "positionOffset" || m.prop === "blur")) {
+        m = Object.assign({}, m, { from: scaled(m.from, px), to: scaled(m.to, px) });
+      }
+      /* via: the keys in between, where a spring or an overshoot turns back. */
+      var keys = progressKeys(settings)[stopsAtEnd(m.prop) ? "held" : "free"], n = keys.length;
+      function value(p) { return typeof m.from === "number" ? m.from + (m.to - m.from) * p : m.from.map(function (v, i) { return v + (m.to[i] - v) * p; }); }
+      function at(u) { return startTime + enterDur * u; }
+      var eases = keys.map(function (k) {
+        var v0 = value(k.p0), v1 = value(k.p1);
+        return easingMod.toAeEase(k.c, typeof v0 === "number" ? v1 - v0 : v1.map(function (v, i) { return v - v0[i]; }), enterDur * (k.u1 - k.u0), m.spatial);
+      });
+      var t = { prop: m.prop, spatial: m.spatial, from: m.from, to: m.to, t0: at(keys[0].u0), t1: at(keys[n - 1].u1), outEase: eases[0].outEase, inEase: eases[n - 1].inEase };
+      if (n > 1) { t.via = keys.slice(1).map(function (k, i) { return { t: at(k.u0), v: value(k.p0), inEase: eases[i].inEase, outEase: eases[i + 1].outEase }; }); }
       return t;
     });
     var tiltFrom = 0;
     tracks.forEach(function (t) { if (t.prop === "rotateX" || t.prop === "rotateY") { tiltFrom = Math.max(tiltFrom, Math.abs(t.from), Math.abs(t.to)); } });
-
-    var cont = contentsOf(preset);
-    var build = mode !== "modifier" && cont && !cont.isSample ? buildContents(preset, settings, dropOpts.comp) : null;
-    if (build) { delete build.css; }
 
     var use3D = !!((kf.threeD && !(build && build.full)) || tiltFrom > 0.01 || settings.dofEnabled || settings.cursorTrack);
     var parsedData = settings.csvData ? parseChartData(settings.csvData) : [];
@@ -434,6 +613,7 @@
       includeSFX: !!settings.includeSFX,
       engineMode: dropOpts.engineMode || "procedural",
       mode: mode,
+      role: mode === "modifier" ? undefined : roleOf(preset),
       targetLayerIndex: dropOpts.targetLayerIndex || null,
       startTime: startTime,
       duration: Math.round(dur * 1000) / 1000,
@@ -483,6 +663,7 @@
       bodyFont: brand.bodyFont || brand.fontFamily || "DM Sans",
       tracks: tracks,
       build: build,
+      fit: fit,
       meta: { presetId: preset.id, settings: clone(settings) }
     };
   }
@@ -622,11 +803,16 @@
     defaultBrandTheme: defaultBrandTheme,
     defaultSettings: defaultSettings,
     parseChartData: parseChartData,
+    parts: partsMod,
     evaluateProgress: evaluateProgress,
+    progressKeys: progressKeys,
+    progressAt: progressAt,
     validatePreset: validatePreset,
     buildApplyPayload: buildApplyPayload,
     buildContents: buildContents,
     contentsOf: contentsOf,
+    roleOf: roleOf,
+    planSequence: planSequence,
     effectiveDuration: effectiveDuration,
     enterShare: enterShare,
     outerMotion: outerMotion,

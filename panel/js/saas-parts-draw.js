@@ -198,10 +198,9 @@
   function widthOf(c, s, ls) { return c.measureText(s).width + s.length * (ls || 0); }
 
   function ease3(u) { u = clamp(u, 0, 1); return 1 - Math.pow(1 - u, 3); }
-  function inout3(u) { return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(2 - 2 * u, 3) / 2; }
 
   function drawText(c, b, l, t, lt, alpha) {
-    var s = l.s, fam = b.css[l.ff], size = l.sz, ls, lines, widest = 0, o, fxs = l.fx || [], reveal = null, sweep = null, caret = "", step, i;
+    var s = l.s, fam = b.css[l.ff], size = l.sz, ls, lines, widest = 0, o, fxs = l.fx || [], reveal = null, sweep = null, i;
     var stack = '"' + fam[0] + '", ' + (/mono/i.test(fam[0]) ? "ui-monospace, Menlo, Consolas, monospace" : "system-ui, -apple-system, sans-serif");
     c.save();
     o = alpha * move(c, l.k, l.px, l.py, t, lt) * l.a;
@@ -216,18 +215,12 @@
     }
     for (i = 0; i < fxs.length; i++) {
       var f = fxs[i], u = f.t1 > f.t0 ? clamp((t - f.t0) / (f.t1 - f.t0), 0, 1) : 1;
-      if (f.d === "count") { s = P.countText(s, f.e === 2 ? u : (f.e === 1 ? inout3(u) : ease3(u)), f.from); }
-      else if (f.d === "type") {
-        step = Math.round(u * s.length);
-        if (f.caret && (step < s.length ? t >= f.t0 - 0.4 : Math.floor((lt == null ? t : lt) * 2.2) % 2 === 0)) { caret = "|"; }
-        s = s.substr(0, step) + caret;
-      }
-      else if (f.d === "in" && u < 1) { reveal = { f: f, off: -1 + 2 * u }; }
+      if (f.d === "in" && u < 1) { reveal = { f: f, off: -1 + 2 * u }; }
       else if (f.d === "out" && u > 0) { reveal = { f: f, off: 1 - 2 * u }; }
       else if (f.d === "sweep") { sweep = { f: f, u: f.lp && f.t1 > f.t0 ? (((lt == null ? t : lt) - f.t0) / (f.t1 - f.t0)) % 1 : u }; }
       else if (f.d === "track") { ls += f.from / 1000 * size * (1 - ease3(u)); }
     }
-    if (s !== l.s) { lines = s.split("\r"); }
+    if (fxs.length) { s = P.wordsAt(l, t, lt); lines = s.split("\r"); }
     c.fillStyle = css(l.c, o);
 
     var lead = l.lh * size, widths = lines.map(function (ln) { return widthOf(c, ln, ls); });

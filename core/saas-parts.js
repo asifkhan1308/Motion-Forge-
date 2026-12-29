@@ -9,14 +9,16 @@
  *   - the exported .jsx makes the same precomp in a new project
  *   - the panel draws it on a canvas, so the preview is what you get
  *
- * build:  { v, name, w, h, pad, dur, full, fit, mid?, curves, fonts, css, layers }
+ * build:  { v, name, w, h, pad, sc, dur, full, mid?, curves, fonts, css, layers }
+ *   sc: how much larger than its HD size it was compiled, so a 4K comp gets crisp layers
  * layer:  { id, sig, n, t: "s" | "t", px, py, k?, bl?, sh? } back to front, plus
  *   shape: g: [{ n, px, py, k?, i: [item] }]
- *   text:  s, x, y, sz, lh, al, c, a, ff, ls, mw?, fx?, mk?
+ *   text:  s, x, y, sz, lh, al, c, a, ff, ls, mw?, fx?, mk?, like? (follows that layer's words)
  *   both:  ck? = { k: [[seconds, [left, top, right, bottom], curveIndex]] }, a window that wipes them in
- * item:   { q: [path], f?, st?, sw?, cp?, da?, tr?, rp?, tk?, k?, px, py }
+ * item:   { q: [path], f?, st?, sw?, cp?, da?, tr?, rp?, tk?, tl?, k?, px, py }
+ *   tk, tl: the brand colour its fill and its line use (primary, secondary, surface, light)
  * path:   { s: "r", x, y, w, h, r } | { s: "o", x, y, w, h } | { s: "p", v: [[x, y, inX, inY, outX, outY]], cl }
- * k:      { o | s | p | r | te | ts: { k: [[seconds, value, curveIndex]], lp? } }
+ * k:      { o | s | p | r | te | ts: { k: [[seconds, value, curveIndex]], lp?: "c" cycle | "p" ping-pong } }
  * Everything is centred on the card. o is 0-100, s is percent, p is an offset.
  *
  * Pure JS (UMD), no DOM: runs in the panel, in Node tests and in UXP.
@@ -944,6 +946,39 @@
     return h.toString(36);
   }
 
+  /* Every length in a build times s. Lists that parts may share are copied, not changed in place. */
+  function resize(layers, s) {
+    function n(v) { return r2(v * s); }
+    function keys(k) { if (k && k.p) { k.p.k = k.p.k.map(function (q) { return [q[0], [n(q[1][0]), n(q[1][1])]].concat(q.slice(2)); }); } }
+    layers.forEach(function (l) {
+      l.px = n(l.px); l.py = n(l.py); keys(l.k);
+      if (l.bl) { l.bl = n(l.bl); }
+      if (l.sh) { l.sh = l.sh.map(function (q) { return { c: q.c, a: q.a, y: n(q.y), b: n(q.b) }; }); }
+      if (l.ck) { l.ck = { k: l.ck.k.map(function (q) { return [q[0], q[1].map(n)].concat(q.slice(2)); }) }; }
+      if (l.t === "t") {
+        l.x = n(l.x); l.y = n(l.y); l.sz = n(l.sz);
+        if (l.mw) { l.mw = n(l.mw); }
+        (l.fx || []).forEach(function (f) { if (f.dx) { f.dx = n(f.dx); } if (f.dy) { f.dy = n(f.dy); } if (f.bl) { f.bl = n(f.bl); } });
+        return;
+      }
+      l.g.forEach(function (g) {
+        g.px = n(g.px); g.py = n(g.py); keys(g.k);
+        g.i.forEach(function (it) {
+          if (it.px != null) { it.px = n(it.px); it.py = n(it.py); }
+          keys(it.k);
+          if (it.sw) { it.sw = n(it.sw); }
+          if (it.da) { it.da = it.da.map(n); }
+          if (it.rp) { it.rp = it.rp.map(function (q) { return [q[0], n(q[1]), n(q[2])]; }); }
+          it.q.forEach(function (q) {
+            if (q.s === "p") { q.v = q.v.map(function (v) { return v.map(n); }); return; }
+            q.x = n(q.x); q.y = n(q.y); q.w = n(q.w); q.h = n(q.h);
+            if (q.r) { q.r = n(q.r); }
+          });
+        });
+      });
+    });
+  }
+
   function compile(kit, env) {
     var pal = kit.pal, cx = kit.w / 2, cy = kit.h / 2, dur = kit.dur, layers = [], fonts = {}, css = {}, brand = kit.set.brand || {};
     var families = { m: "JetBrains Mono", h: brand.headingFont || brand.fontFamily || "Plus Jakarta Sans", b: brand.bodyFont || brand.fontFamily || "Plus Jakarta Sans" };
@@ -976,6 +1011,20 @@
       return [r2(b[0] + (b[2] - b[0]) * f[0] - cx), r2(b[1] + (b[3] - b[1]) * f[1] - cy)];
     }
     function paint(c, a) { var p = color(c, pal); if (p && a != null) { p[3] = r3(p[3] * a); } return p; }
+    /* Which colour of the brand rig a colour is, at whatever strength. */
+    function token(spec) {
+      var m = typeof spec === "string" ? /^(primary|secondary|surface|solid|line|edge)(\/|$)/.exec(spec) : null;
+      if (!m) { return null; }
+      if (m[1] === "line" || m[1] === "edge") { return pal.brutalist ? "primary" : null; }
+      if (m[1] === "surface" || m[1] === "solid") { return pal.brutalist ? null : (pal.light ? "light" : "surface"); }
+      return m[1];
+    }
+    function tag(it, f, st) {
+      var a = it.f ? token(f) : null, b = it.st ? token(st) : null;
+      if (a) { it.tk = a; }
+      if (b) { it.tl = b; }
+      return it;
+    }
 
     function item(p) {
       var T = tracksOf(p.an, dur), it = { q: [relPath(p.q)] }, move, trim, pv;
@@ -983,7 +1032,7 @@
       if (p.st && p.sw !== 0) { it.st = paint(p.st, p.a); it.sw = r2(p.sw == null ? 2 : p.sw); if (p.cp) { it.cp = p.cp; } if (p.da) { it.da = p.da; } }
       if (p.tr) { it.tr = [r2(p.tr[0]), r2(p.tr[1])]; }
       if (p.rp) { it.rp = p.rp; }
-      if (p.f === "primary" || p.st === "primary") { it.tk = "primary"; } else if (p.f === "secondary" || p.st === "secondary") { it.tk = "secondary"; }
+      tag(it, p.f, p.st);
       move = keysOut(T, false); trim = keysOut(T, true);
       if (trim && it.tr && trim.te) { trim.te.k = trim.te.k.map(function (k) { return [k[0], r2(it.tr[0] + (it.tr[1] - it.tr[0]) * k[1] / 100)].concat(k.slice(2)); }); }
       if (move || trim) { it.k = move || {}; if (trim) { if (trim.te) { it.k.te = trim.te; } if (trim.ts) { it.k.ts = trim.ts; } } }
@@ -992,7 +1041,7 @@
     }
     function samePaint(a, b) {
       if (a.k || b.k || a.rp || b.rp || a.tr || b.tr) { return false; }
-      return JSON.stringify([a.f, a.st, a.sw, a.cp, a.da, a.tk]) === JSON.stringify([b.f, b.st, b.sw, b.cp, b.da, b.tk]);
+      return JSON.stringify([a.f, a.st, a.sw, a.cp, a.da, a.tk, a.tl]) === JSON.stringify([b.f, b.st, b.sw, b.cp, b.da, b.tk, b.tl]);
     }
     function textLayer(u, p, uT, ub, idx) {
       var T = {}, own = tracksOf(p.an, dur), k, wkey = p.ff + p.w, l, usesUnit = false, pv;
@@ -1009,7 +1058,7 @@
         ff: wkey, ls: p.ls, px: pv[0], py: pv[1]
       };
       l.c = l.c.slice(0, 3);
-      if (p.c === "primary" || p.c === "secondary") { l.tk = p.c; }
+      if (token(p.c)) { l.tk = token(p.c); }
       if (p.mw) { l.mw = r2(p.mw); }
       if (p.mk) { l.mk = 1; }
       if (p.like) { l.like = p.like; }
@@ -1052,14 +1101,15 @@
       (function () {
         var c = env.card, w = kit.w, h = kit.h, r = c.r == null ? Math.min(pal.radius * 1.5, h / 2) : (c.r === "pill" ? (pal.brutalist ? 0 : h / 2) : c.r), its = [], sh = [];
         function rect(x, y, ww, hh, rr) { return [{ s: "r", x: r2(x), y: r2(y), w: r2(ww), h: r2(hh), r: r2(rr) }]; }
-        if (pal.brutalist) { its.push({ q: rect(10, 10, w, h, 0), f: paint("primary"), tk: "primary" }); }
-        its.push({ q: rect(0, 0, w, h, r), f: paint(c.f || "surface"), st: c.s === null ? undefined : paint(c.s || (pal.glow > 14 ? "primary/60" : "edge")), sw: r2(pal.borderWidth * 1.5) });
+        if (pal.brutalist) { its.push(tag({ q: rect(10, 10, w, h, 0), f: paint("primary") }, "primary")); }
+        var line = c.s === null ? null : (c.s || (pal.glow > 14 ? "primary/60" : "edge")), face = { q: rect(0, 0, w, h, r), f: paint(c.f || "surface") };
+        if (line) { face.st = paint(line); face.sw = r2(pal.borderWidth * 1.5); }
+        its.push(tag(face, c.f || "surface", line));
         if (pal.glass && !c.flat) {
           its.push({ q: [{ s: "p", cl: 0, v: [[r2(-w / 2 + r), r2(-h / 2 + 1.5), 0, 0, 0, 0], [r2(w / 2 - r), r2(-h / 2 + 1.5), 0, 0, 0, 0]] }], st: [1, 1, 1, 0.28], sw: 2 });
         }
         if (pal.shadow > 0) { sh.push({ c: [0, 0, 0], a: pal.light ? 0.16 : 0.42, y: r2(pal.shadow * 0.7), b: r2(pal.shadow * 2.4) }); }
         if (pal.glow > 8) { var gc = color("primary", pal); sh.push({ c: gc.slice(0, 3), a: r3(Math.min(0.5, pal.glow / 60)), y: 0, b: r2(pal.glow * 4) }); }
-        its.forEach(function (it) { if (!it.st) { delete it.st; delete it.sw; } });
         layers.push({ id: "card", n: "Card", t: "s", px: 0, py: 0, g: [{ n: "SaaS Surface", px: 0, py: 0, i: its }], sh: sh.length ? sh : undefined });
         if (!sh.length) { delete layers[layers.length - 1].sh; }
       })();
@@ -1098,14 +1148,22 @@
       if (ck) { for (; first < layers.length; first++) { layers[first].ck = ck; } }
     });
 
+    /* No two layers share a name: "Label", "Label 2", "Label 3". */
+    var names = {};
+    layers.forEach(function (l) {
+      var base = l.n, n = 1;
+      while (has(names, l.n)) { l.n = base + " " + (++n); }
+      names[l.n] = 1;
+    });
     /* A text that copies another one's words follows it by name in After Effects. */
     layers.forEach(function (l) {
       var src = l.like && layers.filter(function (m) { return m.id === l.like + "/0"; })[0];
       if (src) { l.like = src.n; } else { delete l.like; }
     });
+    if (env.sc !== 1) { resize(layers, env.sc); }
     layers.forEach(function (l) { l.sig = hash(JSON.stringify(l) + dur); });
     return {
-      v: 1, name: env.name, w: kit.fw, h: kit.fh, pad: env.pad, dur: r3(dur), full: env.full ? 1 : 0, fit: env.fit || 1, mid: env.mid == null ? undefined : r3(env.mid * dur),
+      v: 1, name: env.name, w: env.outW, h: env.outH, pad: Math.ceil(env.pad * env.sc), sc: env.sc, dur: r3(dur), full: env.full ? 1 : 0, mid: env.mid == null ? undefined : r3(env.mid * dur),
       curves: CURVES, fonts: fonts, css: css, layers: layers
     };
   }
@@ -1150,20 +1208,37 @@
     return d * 100 / clamp(Number(settings && settings.speedPct) || 100, 25, 300);
   }
 
+  /* { w, h, full } of a template's card (in HD pixels) or, for a full frame, that it fills the comp. */
+  function sizeOf(preset, settings) {
+    var d = contentsFor(preset), info, sz;
+    if (!d) { return null; }
+    info = d.isSample ? d.base : d.info;
+    sz = info.full ? [1920, 1080] : (info.size ? info.size((settings && settings.controls) || {}) : [info.w, info.h]);
+    return { w: Math.round(sz[0]), h: Math.round(sz[1]), full: !!info.full };
+  }
+
   /*
    * Compiles a template. opts: { frame: { width, height } } sizes full-frame
-   * templates to the comp, rows: parsed chart data.
+   * templates to the comp, scale: how much larger than HD to compile a card,
+   * rows: parsed chart data.
    * Returns null when there is nothing inside to build.
    */
   function build(preset, settings, opts) {
-    var d = contentsFor(preset), info, full, w, h, kit, env, fr, sz, fit = 1;
+    var d = contentsFor(preset), info, full, w, h, kit, env, fr, sz, sc;
     if (!d) { return null; }
     opts = opts || {};
     info = d.isSample ? d.base : d.info; full = !!info.full; fr = opts.frame || {};
     sz = info.size ? info.size((settings && settings.controls) || {}) : [info.w, info.h];
     w = full ? Math.round(Number(fr.width) || 1920) : Math.round(sz[0]); h = full ? Math.round(Number(fr.height) || 1080) : Math.round(sz[1]);
-    if (full && info.stage) { fit = Math.min(w / info.stage[0], h / info.stage[1]); }
-    env = { w: fit === 1 && !info.stage ? w : info.stage[0], h: fit === 1 && !info.stage ? h : info.stage[1], fw: Math.ceil(w / fit - 0.01), fh: Math.ceil(h / fit - 0.01), fit: Math.round(fit * 1e5) / 1e5, dur: durationOf(preset, settings), pal: palette(settings), rows: opts.rows, own: opts.own, name: preset.name, full: full, mid: d.info.mid, pad: full ? 0 : (info.pad == null ? 130 : info.pad), card: full || info.card === null ? null : (info.card || {}) };
+    /* Full frames are designed on an HD frame (or on their stage) and sized to the comp; cards only ever grow. */
+    sc = !full ? Math.max(1, Number(opts.scale) || 1) : (info.stage ? Math.min(w / info.stage[0], h / info.stage[1]) : Math.min(w, h) / 1080);
+    sc = Math.round(sc * 1e5) / 1e5 || 1;
+    env = {
+      w: !full ? w : (info.stage ? info.stage[0] : Math.round(w / sc)), h: !full ? h : (info.stage ? info.stage[1] : Math.round(h / sc)),
+      fw: full ? Math.ceil(w / sc - 0.01) : w, fh: full ? Math.ceil(h / sc - 0.01) : h, outW: full ? w : Math.round(w * sc), outH: full ? h : Math.round(h * sc), sc: sc,
+      dur: durationOf(preset, settings), pal: palette(settings), rows: opts.rows, own: opts.own, name: preset.name, full: full, mid: d.info.mid,
+      pad: full ? 0 : (info.pad == null ? 130 : info.pad), card: full || info.card === null ? null : (info.card || {})
+    };
     kit = new Kit(d, settings, env);
     kit.full = full;
     kit.cr = env.card && env.card.r != null ? (env.card.r === "pill" ? h / 2 : env.card.r) : Math.min(env.pal.radius * 1.5, h / 2);
@@ -1237,10 +1312,41 @@
     return s.substr(0, m.index) + out + s.substr(m.index + m[0].length);
   }
 
+  /* The words a text layer shows at t while it counts or types. lt: as in at(), for the blinking caret. */
+  function wordsAt(l, t, lt) {
+    var s = l.s, fx = l.fx || [], i, f, u, n;
+    for (i = 0; i < fx.length; i++) {
+      f = fx[i]; u = f.t1 > f.t0 ? clamp((t - f.t0) / (f.t1 - f.t0), 0, 1) : 1;
+      if (f.d === "count") { s = countText(s, f.e === 2 ? u : (f.e === 1 ? (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(2 - 2 * u, 3) / 2) : 1 - Math.pow(1 - u, 3)), f.from); }
+      if (f.d === "type") {
+        n = Math.round(u * s.length);
+        s = s.substr(0, n) + (f.caret && (n < s.length ? t >= f.t0 - 0.4 : Math.floor((lt == null ? t : lt) * 2.2) % 2 === 0) ? "|" : "");
+      }
+    }
+    return s;
+  }
+
+  /*
+   * What every layer of a build shows at t, from the top layer down, as the
+   * self-test reads it back from After Effects: a text layer is
+   * { n, v: [[opacity, x, y, scale, rotation]], w: words }, a shape layer has
+   * one row in v per group, the top one first. x and y count from the middle.
+   */
+  function look(b, t) {
+    function row(e, x, y, a) {
+      var k = e.k || {}, m = k.p ? at(k.p, t, t) : [0, 0];
+      return [(k.o ? at(k.o, t, t) : 100) * a, x + m[0], y + m[1], k.s ? at(k.s, t, t)[0] : 100, k.r ? at(k.r, t, t) : 0];
+    }
+    return b.layers.map(function (l) {
+      if (l.t === "t") { return { n: l.n, v: [row(l, l.px, l.py, l.a == null ? 1 : l.a)], w: wordsAt(l, t, t) }; }
+      return { n: l.n, v: l.g.map(function (g) { return row(g, g.px || 0, g.py || 0, 1); }).reverse() };
+    }).reverse();
+  }
+
   return {
     CURVES: CURVES, ICONS: ICONS, EASE: { OUT: OUT, INOUT: INOUT, EVEN: EVEN, IN: IN, SOFT: SOFT, WHIP: WHIP, BACK: BACK, SINE: SINE, GO: GO, STOP: STOP, HOLD: HOLD },
     define: define, add: add, added: ADDED, sample: sample, get: get, contentsFor: contentsFor, registry: REG, samples: SAMPLES,
-    build: build, inside: inside, palette: palette, color: color, durationOf: durationOf,
-    at: at, countText: countText, textWidth: textWidth, wrap: wrap, fontNames: fontNames, mix: mix, hexRgb: hexRgb, comma: comma, short: short
+    build: build, sizeOf: sizeOf, inside: inside, palette: palette, color: color, durationOf: durationOf,
+    at: at, wordsAt: wordsAt, look: look, countText: countText, textWidth: textWidth, wrap: wrap, fontNames: fontNames, mix: mix, hexRgb: hexRgb, comma: comma, short: short
   };
 });

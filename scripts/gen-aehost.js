@@ -33,7 +33,7 @@ const OUT = path.join(ROOT, "host/aehost.js");
 const HOST_GLOBALS = [
   "app", "CompItem", "FolderItem", "TextLayer", "ShapeLayer", "CameraLayer", "LightLayer", "SolidSource",
   "KeyframeEase", "PropertyType", "PropertyValueType", "KeyframeInterpolationType",
-  "MarkerValue", "ImportOptions", "ImportAsType", "File"
+  "MarkerValue", "ImportOptions", "ImportAsType", "File", "Shape", "MaskMode", "ParagraphJustification"
 ];
 /* What every call needs; the rest are only needed by the calls that use them. */
 const REQUIRED = ["app", "CompItem", "KeyframeEase", "PropertyType", "PropertyValueType", "KeyframeInterpolationType"];
