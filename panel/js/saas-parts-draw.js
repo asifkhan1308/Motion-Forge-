@@ -283,7 +283,9 @@
       if (l.ck) {
         q = P.at(l.ck, t, lt);
         if (q[2] <= q[0] || q[3] <= q[1]) { return; }
-        c.save(); c.beginPath(); c.rect(q[0], q[1], q[2] - q[0], q[3] - q[1]); c.clip();
+        c.save(); c.beginPath();
+        if (l.ck.r) { trace(c, { s: "r", x: (q[0] + q[2]) / 2, y: (q[1] + q[3]) / 2, w: q[2] - q[0], h: q[3] - q[1], r: Math.min(l.ck.r, (q[2] - q[0]) / 2, (q[3] - q[1]) / 2) }); } else { c.rect(q[0], q[1], q[2] - q[0], q[3] - q[1]); }
+        c.clip();
       }
       if (l.t === "t") { drawText(c, b, l, t, lt, a); } else { drawShapes(c, l, t, lt, a); }
       if (l.ck) { c.restore(); }

@@ -104,8 +104,9 @@ function compareLayer(L, l, comp, b, t, where) {
     });
   }
   if (l.ck) {
-    const m = L.find("ADBE Mask Parade").kids.find((x) => x.name === "Window"), v = Sim.evaluate(m.kids[0], t).vertices, dx = l.t === "t" ? l.x : 0, dy = l.t === "t" ? l.y : 0, q = at(l.ck);
-    close([v[0][0] + dx, v[0][1] + dy, v[2][0] + dx, v[2][1] + dy], [q[0], q[1], Math.max(q[0], q[2]), Math.max(q[1], q[3])], 2.5, where + " window");
+    const m = L.find("ADBE Mask Parade").kids.find((x) => x.name === "Window"), v = Sim.evaluate(m.kids[0], t).vertices, dx = l.t === "t" ? l.x : 0, dy = l.t === "t" ? l.y : 0, q = at(l.ck), xs = v.map((p) => p[0] + dx), ys = v.map((p) => p[1] + dy);
+    assert.equal(v.length, l.ck.r ? 8 : 4, where + " window corners");
+    close([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], [q[0], q[1], Math.max(q[0], q[2]), Math.max(q[1], q[3])], 2.5, where + " window");
   }
 }
 

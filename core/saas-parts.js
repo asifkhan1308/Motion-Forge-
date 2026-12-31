@@ -14,7 +14,7 @@
  * layer:  { id, sig, n, t: "s" | "t", px, py, k?, bl?, sh? } back to front, plus
  *   shape: g: [{ n, px, py, k?, i: [item] }]
  *   text:  s, x, y, sz, lh, al, c, a, ff, ls, mw?, fx?, mk?, like? (follows that layer's words)
- *   both:  ck? = { k: [[seconds, [left, top, right, bottom], curveIndex]] }, a window that wipes them in
+ *   both:  ck? = { k: [[seconds, [left, top, right, bottom], curveIndex]], r? }, a window that wipes them in (r: corner radius)
  * item:   { q: [path], f?, st?, sw?, cp?, da?, tr?, rp?, tk?, tl?, k?, px, py }
  *   tk, tl: the brand colour its fill and its line use (primary, secondary, surface, light)
  * path:   { s: "r", x, y, w, h, r } | { s: "o", x, y, w, h } | { s: "p", v: [[x, y, inX, inY, outX, outY]], cl }
@@ -594,14 +594,29 @@
     });
   };
 
-  /* Text wrapped to a width. Returns the number of lines. */
+  /*
+   * How text wraps to a width in the brand's own font, at most o.max lines: long
+   * text gets smaller until it fits. Returns { size, lines }.
+   */
+  K.fit = function (s, width, size, o) {
+    var lines, sz = size, w, i;
+    o = o || {}; w = o.w || 500;
+    for (i = 0; i < 9; i++) {
+      lines = wrap(s, width, sz, w, this._fixed(sz, w, o.f));
+      if (!o.max || lines.length <= o.max) { return { size: sz, lines: lines }; }
+      sz *= 0.92;
+    }
+    return { size: sz, lines: wrap(s, width, sz, w, this._fixed(sz, w, o.f), o.max) };
+  };
+
+  /* Text wrapped to a width, y is the first line. Returns the number of lines. */
   K.para = function (s, x, y, width, size, o) {
-    var lines;
+    var fit;
     o = o || {};
-    lines = wrap(s, width * 0.96, size, o.w || 500, o.f === "mono", o.max);
+    fit = this.fit(s, width * 0.96, size, o);
     o.mw = width;
-    this.text(lines, x, y, size, o);
-    return lines.length;
+    this.text(fit.lines, x, y, fit.size, o);
+    return fit.lines.length;
   };
 
   /*
@@ -613,13 +628,13 @@
     o = o || {}; w = o.w || 800;
     s = o.up ? String(s).toUpperCase() : String(s);
     lines = [s];
-    if (textWidth(s, size, w, o.f === "mono", o.ls) > width) {
+    if (textWidth(s, size, w, this._fixed(size, w, o.f), o.ls) > width) {
       for (i = 0; i < 8; i++) {
-        lines = wrap(s, width, sz, w, o.f === "mono");
+        lines = wrap(s, width, sz, w, this._fixed(sz, w, o.f));
         if (lines.length <= (o.max || 2)) { break; }
         sz *= 0.9;
       }
-      if (lines.length > (o.max || 2)) { lines = wrap(s, width, sz, w, o.f === "mono", o.max || 2); }
+      if (lines.length > (o.max || 2)) { lines = wrap(s, width, sz, w, this._fixed(sz, w, o.f), o.max || 2); }
     }
     o.lh = o.lh || 1.1; o.w = w; o.mw = width;
     wide = Math.min(width, Math.max.apply(null, lines.map(function (t) { return textWidth(t, sz, w, self._fixed(sz, w, o.f), o.ls); })));
@@ -976,13 +991,18 @@
 
   /* Every length in a build times s. Lists that parts may share are copied, not changed in place. */
   function resize(layers, s) {
+    var round;
     function n(v) { return r2(v * s); }
     function keys(k) { if (k && k.p) { k.p.k = k.p.k.map(function (q) { return [q[0], [n(q[1][0]), n(q[1][1])]].concat(q.slice(2)); }); } }
     layers.forEach(function (l) {
       l.px = n(l.px); l.py = n(l.py); keys(l.k);
       if (l.bl) { l.bl = n(l.bl); }
       if (l.sh) { l.sh = l.sh.map(function (q) { return { c: q.c, a: q.a, y: n(q.y), b: n(q.b) }; }); }
-      if (l.ck) { l.ck = { k: l.ck.k.map(function (q) { return [q[0], q[1].map(n)].concat(q.slice(2)); }) }; }
+      if (l.ck) {
+        round = l.ck.r;
+        l.ck = { k: l.ck.k.map(function (q) { return [q[0], q[1].map(n)].concat(q.slice(2)); }) };
+        if (round) { l.ck.r = n(round); }
+      }
       if (l.t === "t") {
         l.x = n(l.x); l.y = n(l.y); l.sz = n(l.sz);
         if (l.mw) { l.mw = n(l.mw); }
@@ -1150,6 +1170,7 @@
         ck = { k: lv.o.clip.map(function (q) {
           return [r3(clamp(q[0], 0, 1) * dur), [r2(q[1] - cx), r2(q[2] - cy), r2(q[1] + q[3] - cx), r2(q[2] + q[4] - cy)], q[5] == null ? INOUT : q[5]];
         }) };
+        if (lv.o.cr > 0) { ck.r = r2(lv.o.cr); }
       }
       function flush() {
         if (!plain.length) { return; }

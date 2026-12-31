@@ -966,9 +966,14 @@ function mfPartsTextFx(tp, src, l) {
   if (l.like && !words) { src.expression = mfPartsWords(l, null); }
 }
 
-function mfPartsFrame(l, t, r, b) {
-  var s = new Shape();
-  s.vertices = [[l, t], [r, t], [r, b], [l, b]];
+/* A rectangle; with round corners it always has eight points, so that its keys can change size. */
+function mfPartsFrame(l, t, r, b, round) {
+  var s = new Shape(), q = Math.max(0, Math.min(round || 0, (r - l) / 2, (b - t) / 2)), k = q * 0.5523;
+  if (round) {
+    s.vertices = [[l + q, t], [r - q, t], [r, t + q], [r, b - q], [r - q, b], [l + q, b], [l, b - q], [l, t + q]];
+    s.inTangents = [[-k, 0], [0, 0], [0, -k], [0, 0], [k, 0], [0, 0], [0, k], [0, 0]];
+    s.outTangents = [[0, 0], [k, 0], [0, 0], [0, k], [0, 0], [-k, 0], [0, 0], [0, -k]];
+  } else { s.vertices = [[l, t], [r, t], [r, b], [l, b]]; }
   s.closed = true;
   return s;
 }
@@ -1016,7 +1021,7 @@ function mfPartsFinish(ly, l, b, o) {
   if (l.ck) {
     m = mfPartsMask(ly, "Window");
     if (l.mk) { m.maskMode = MaskMode.INTERSECT; }
-    mfPartsKeys(m.property("ADBE Mask Shape"), l.ck, b.curves, function (v) { return mfPartsFrame(v[0] - dx, v[1] - dy, Math.max(v[0], v[2]) - dx, Math.max(v[1], v[3]) - dy); });
+    mfPartsKeys(m.property("ADBE Mask Shape"), l.ck, b.curves, function (v) { return mfPartsFrame(v[0] - dx, v[1] - dy, Math.max(v[0], v[2]) - dx, Math.max(v[1], v[3]) - dy, l.ck.r); });
   }
   for (i = 0; l.fx && i < l.fx.length; i++) { if (l.fx[i].d === "sweep") { tint = false; } }
   fx = l.bl || l.sh || tint ? ly.property("ADBE Effect Parade") : null;
