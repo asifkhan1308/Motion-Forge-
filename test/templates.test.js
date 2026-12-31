@@ -21,7 +21,7 @@ test("every control of every template changes what you see", () => {
   S.PRESETS.forEach((p) => {
     const before = told(p, S.defaultSettings(p));
     p.controls.forEach((c) => {
-      const tries = c.type === "slider" ? [c.min, c.max] : c.type === "toggle" ? [!c.default] : c.type === "select" ? c.options : ["Something else 7"];
+      const tries = c.type === "slider" ? [c.min, c.max] : c.type === "toggle" ? [!c.default] : c.type === "select" ? c.options : [/^[\d.,\s-]+,[\d.,\s-]+$/.test(c.default) && c.default.split(",").length > 2 ? "9, 4, 31, 7" : "Something else 7"];
       if (!tries.some((v) => told(p, S.setControl(S.defaultSettings(p), c.key, v)) !== before)) { idle.push(p.id + " / " + c.label); }
     });
   });
