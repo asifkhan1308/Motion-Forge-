@@ -1,4 +1,4 @@
-# MotionForge 0.3.0
+# MotionForge 0.4.0
 
 ## Start here
 
@@ -11,6 +11,7 @@ curves** to your keyframes, and keeps your favourite settings as presets.
 | Install it in After Effects 2022–2025 on Windows | Extract the release zip, double-click **Install MotionForge.cmd** ([details](#cep-panel-after-effects-2022-and-later)) |
 | Install it in After Effects 2022–2025 on macOS | Double-click the release zip, then **Install MotionForge.command** ([details](#cep-panel-after-effects-2022-and-later)) |
 | Install it in After Effects 2026 | [UXP plugin](#uxp-plugin-after-effects-2026-draft): load `manifest.json` in UXP Developer Tool |
+| See every template and what it is for | [`docs/TEMPLATES.md`](docs/TEMPLATES.md) (in the release zip: `TEMPLATES.md`) |
 | Check that it works | In the panel: **Library › Run self-test** (30 seconds), then the [test checklist](#test-checklist-in-after-effects) |
 | Sell it | [`docs/SELLING.md`](docs/SELLING.md): Gumroad setup, listing, launch posts; product page in `site/` |
 | Change the code | `npm install && npm test`, then read [How it is built](#how-it-is-built) |
@@ -259,6 +260,29 @@ installers stay the recommended route: Adobe notes that signed `.zxp` files
 can open blank in some 2025 apps unless unsigned extensions are allowed, which
 the installers do.
 
+## Changes in 0.4.0
+
+- **300 templates in the SaaS Kit**, up from 149. New: mobile app screens,
+  social and video titles, shopping and payments, moves for your own layers,
+  and many more charts, AI, code, team, typography, background, transition and
+  sound templates.
+- **Templates now arrive with their contents.** Applying one used to make a
+  plain card with a title. Now it builds a precomp with every window, row,
+  chart, icon and cursor as shape and text layers, each with its own
+  keyframes, in your brand colors and fonts. The same parts draw the preview in
+  the panel, so what you see is what After Effects gets.
+- **Details for every template.** A Details tab says what it shows, when to use
+  it, what is inside, how long it runs, what you can change, and one tip.
+  `docs/TEMPLATES.md` holds the same for all of them; `npm run gen` rewrites it
+  from the catalog, and tests and the build fail if it is stale.
+- **Every control does something.** A test changes each control of each
+  template and checks that the result changes.
+- **Transitions cover the frame at the cut** and carry a "Cut here" marker.
+- **Your own numbers:** charts and price tables read rows you paste in, and
+  labels, scales and totals follow.
+- **Six new sounds** in the panel (ding, riser, typing, shutter, swipe, coin),
+  each saved as a `.wav` on request.
+
 ## Changes in 0.3.0
 
 - **Free and Pro editions.** Free: Layers, Springs (2 presets and your own
@@ -334,7 +358,7 @@ the installers do.
   signed. The build checks that the installer files are plain ASCII with CRLF
   line endings, as Windows PowerShell 5.1 and `cmd.exe` need.
 
-## Known limits in 0.3.0
+## Known limits in 0.4.0
 
 - A spring moves Position in a straight line between keyframes; curved motion
   paths are ignored while the rig is on.

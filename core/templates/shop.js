@@ -432,7 +432,7 @@
   });
 
   A({
-    id: "cta-stats-proof", name: "Three Big Numbers", cat: "pricing-cta", tags: ["stats", "numbers", "proof", "metrics", "counter"], move: "fade", ease: "out", style: "Launch", pop: true, dur: 2.4,
+    id: "cta-stats-proof", name: "Results in Numbers", cat: "pricing-cta", tags: ["stats", "numbers", "proof", "metrics", "counter"], move: "fade", ease: "out", style: "Launch", pop: true, dur: 2.4,
     desc: "Three headline numbers count up side by side, each with a label and a line that draws itself underneath.",
     controls: [["statOne", "Number 1", "12,000+"], ["labelOne", "Label 1", "teams on board"], ["statTwo", "Number 2", "4.9/5"], ["labelTwo", "Label 2", "average rating"], ["statThree", "Number 3", "99.99%"], ["labelThree", "Label 3", "uptime last year"]]
   }, {

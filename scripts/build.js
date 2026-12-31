@@ -55,6 +55,11 @@ if (gen.lf(read("core/project-jsx.js")) !== require("./gen-project-jsx.js").gene
   fail("core/project-jsx.js is out of date with host/hostscript.jsx: run npm run gen:jsx");
 }
 
+const guide = require("./gen-template-guide.js");
+if (gen.lf(read("docs/TEMPLATES.md")) !== guide.build()) {
+  fail("docs/TEMPLATES.md is out of date with the templates: run npm run gen:guide");
+}
+
 /* ---------- Copy ---------- */
 const OUT = path.join(ROOT, "dist", "MotionForge-" + VERSION);
 fs.rmSync(path.join(ROOT, "dist"), { recursive: true, force: true });
@@ -74,6 +79,7 @@ function copy(rel) {
   }
 }
 SHIP.forEach(copy);
+fs.writeFileSync(path.join(ROOT, "dist", "TEMPLATES.md"), guide.build()); // beside the installers, for the buyer
 
 /* ---------- Verify the output ---------- */
 function walk(dir, base = "") {
@@ -115,7 +121,7 @@ for (const n of INSTALLER) {
 /* ---------- Zip (unsigned) ---------- */
 let zipped = false;
 try {
-  execFileSync("zip", ["-qr", "MotionForge-" + VERSION + ".zip", "MotionForge-" + VERSION].concat(INSTALLER), { cwd: path.join(ROOT, "dist") });
+  execFileSync("zip", ["-qr", "MotionForge-" + VERSION + ".zip", "MotionForge-" + VERSION, "TEMPLATES.md"].concat(INSTALLER), { cwd: path.join(ROOT, "dist") });
   zipped = true;
 } catch (e) { /* zip not installed: the folder is still ready to sign */ }
 

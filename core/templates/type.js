@@ -41,7 +41,7 @@
   D("type-typewriter", {
     w: 1100, h: 190, card: null, dur: 2.2, enter: 0.24,
     best: "Search boxes, prompts and lines that should feel typed live.",
-    tip: "Turn Input Box off for text alone. Edit the text layer and the typing adapts to the new length."
+    tip: "Turn Input Chrome off for text alone. Edit the text layer and the typing adapts to the new length."
   }, function (k, c, w, h) {
     var box = c.showInputBox !== false, fx = { do: "type", at: [0.14, 0.86], caret: c.caretBlink !== false };
     if (box) {
@@ -59,7 +59,7 @@
   D("type-rotating-word", {
     w: 1500, h: 260, card: null, dur: 3.6, enter: 0.14,
     best: "One promise with several endings: build faster, smarter, cleaner.",
-    tip: "Separate the words with commas, up to five. Each one is its own layer, so timing any of them is easy."
+    tip: "Separate Cycle Words with commas, up to five. Each one is its own layer, so timing any of them is easy."
   }, function (k, c, w, h) {
     var words = String(c.wordsList || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 5), size = 128, pre = String(c.prefixText || "").trim(), pw, ww, x, step, total, move;
     if (!words.length) { words = ["faster"]; }
@@ -96,7 +96,7 @@
   D("type-marker-highlight", {
     w: 1500, h: 300, card: null, dur: 1.7, enter: 0.2,
     best: "Making one phrase in a sentence impossible to miss.",
-    tip: "The last two words get the marker. Marker Height goes from an underline to a full block."
+    tip: "The last two words get the marker. Highlight Fill goes from an underline to a full block."
   }, function (k, c, w, h) {
     var parts = tail(c.headline, 2), size = 118, tw = k.width(parts[0] ? parts[0] + " " : "", size, { w: 800 }), mw = k.width(parts[1], size, { w: 800 }), s = Math.min(1, w / (tw + mw + 30)), x, bh, full;
     size *= s; tw *= s; mw *= s; x = w / 2 - (tw + mw) / 2;
@@ -112,7 +112,7 @@
   D("type-kinetic-stomp", {
     w: 1500, h: 420, card: null, dur: 1.1, enter: 0.36,
     best: "One hard claim that lands on the beat.",
-    tip: "Line the landing up with a drum hit. Impact Scale is how large the words start."
+    tip: "Line the landing up with a drum hit. Slam Scale is how large the words start."
   }, function (k, c, w, h) {
     var i, a, r1, r2, n = 14;
     k.g("Impact lines", { op: [[0.26, 0, E.EVEN], [0.3, 100, E.EVEN], [0.6, 100, E.SOFT], [0.86, 0]] }, function () {

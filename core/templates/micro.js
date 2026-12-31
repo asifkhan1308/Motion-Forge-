@@ -12,7 +12,7 @@
   D("micro-cursor-click", {
     w: 520, h: 380, card: null, dur: 1.6, enter: 0.2,
     best: "Drop it over a screen recording to replace a shaky real cursor.",
-    tip: "Move the layer so the tip lands on your button. Arc Height bends the path, Click Dip is how much it presses."
+    tip: "Move the layer so the tip lands on your button. Path Arc bends the path, Press Scale is how much it presses."
   }, function (k, c, w, h) {
     var x = w * 0.62, y = h * 0.36, arc = Number(c.arcHeight) || 0, dip = Math.round((Number(c.clickDip) || 0.86) * 100), ring = (Number(c.rippleSize) || 32) * 1.7;
     k.g("Second ripple", { op: [[0.64, 0, E.EVEN], [0.66, 55, E.SOFT], [0.96, 0]], scale: [[0.64, 15, E.OUT], [0.96, 100]] }, function () { k.dot(x, y, ring * 1.55, { s: "primary", sw: 3 }); });
@@ -23,7 +23,7 @@
   D("micro-toggle-flip", {
     w: 600, h: 128, dur: 1.5, enter: 0.34,
     best: "One setting being switched on, the simplest way to show a feature going live.",
-    tip: "Starts can flip off to on, or on to off. Stack three copies with staggered delays for a settings page."
+    tip: "Start State decides whether it flips on or off. Stack three copies with staggered delays for a settings page."
   }, function (k, c, w, h) {
     var on = c.initialState !== "on-to-off", at = 0.56, tw = 92 * (Number(c.switchScale) || 1), th = 52 * (Number(c.switchScale) || 1), tx = w - 36 - tw;
     k.g("Setting", { left: [0.14, 0.4, 18] }, function () {
@@ -41,7 +41,7 @@
   D("micro-button-press", {
     size: function (c) { return [Math.max(300, P.textWidth(c.buttonLabel, 26, 700) + 150), 92]; }, card: null, pad: 90, dur: 2.2, enter: 0.22,
     best: "The payoff click: deploy, buy, send or start.",
-    tip: "Turn Show Spinner off for an instant action. The green finished state is its own group, so you can recolor it."
+    tip: "Turn Loading State off for an instant action. The green finished state is its own group, so you can recolor it."
   }, function (k, c, w, h) {
     var spin = c.showSpinner !== false, done = spin ? 0.74 : 0.5, r = Math.min(h / 2, (Number(c.borderRadius) || 10) * 1.5);
     k.g("Button", { press: 0.36 }, function () { k.box(0, 0, w, h, { f: "primary", rr: k.pal.brutalist ? 0 : r }); });
@@ -73,7 +73,7 @@
   D("micro-command-palette", {
     w: 800, h: 520, dur: 2.2, enter: 0.3,
     best: "Showing how fast power users move through your product.",
-    tip: "Active Row is where the highlight stops. Search text types itself out."
+    tip: "Highlight Row is where the highlight stops. Search Query types itself out."
   }, function (k, c, w, h) {
     var act = Math.max(0, Math.min(4, Math.round(Number(c.activeIndex) || 0))), st = Number(c.stagger) || 0.05, at = 0.72;
     k.g("Search bar", { fade: [0.08, 0.24] }, function () {
@@ -102,7 +102,7 @@
   D("micro-drag-reorder", {
     w: 660, h: 470, dur: 2.4, enter: 0.26,
     best: "Prioritizing, planning and any drag-and-drop list.",
-    tip: "The title control names the card that moves. Lift Tilt sets how far it leans while it is held."
+    tip: "Dragged Item names the card that moves. Lift Angle sets how far it leans while it is held."
   }, function (k, c, w, h) {
     var a = 0.34, b = 0.62, d = 0.72, y0 = 104, rh = 86, tilt = Number(c.liftTilt) || 3, rows = [["Usage-based billing", "Payments", "warning", 1], ["Mobile onboarding", "Growth", "info", 2], ["Audit log export", "Security", "violet", 4]];
     function row(y, title, tag, col, who, hot) {
@@ -133,7 +133,7 @@
   D("micro-checkbox-cascade", {
     w: 600, h: 480, dur: 2.4, enter: 0.26,
     best: "Launch checklists, onboarding steps and definition-of-done moments.",
-    tip: "Stagger is the pause between ticks. The bar at the top fills as the last box is checked."
+    tip: "Tick Stagger is the pause between ticks. The bar at the top fills as the last box is checked."
   }, function (k, c, w) {
     var st = Math.max(0.03, Math.min(0.13, Number(c.stagger) || 0.1)), items = ["Write the announcement", "Record the demo video", "Update the pricing page", "Brief the support team", "Turn on the feature flag"], t0 = 0.36;
     k.g("Header", { rise: [0.08, 0.26, 14] }, function () {
@@ -176,7 +176,7 @@
   D("micro-keycap-press", {
     w: 420, h: 260, card: null, dur: 1.6, enter: 0.3,
     best: "Teaching a shortcut while the action happens on screen.",
-    tip: "Type cmd, ctrl, shift or any letter. Words get a wide key, and cmd draws the Mac symbol."
+    tip: "Modifier Key and Action Key take cmd, ctrl, shift or any letter. Words get a wide key, and cmd draws the Mac symbol."
   }, function (k, c, w) {
     var keys = [c.keyA, c.keyB].filter(function (s) { return String(s || "").trim(); }), wide = keys.map(function (s) { return String(s).length > 2 && !/^cmd$/i.test(s) ? 176 : 132; }), total = wide.reduce(function (a, b) { return a + b; }, 0) + (keys.length - 1) * 28, x = w / 2 - total / 2, at = 0.48;
     keys.forEach(function (s, i) {
@@ -197,7 +197,7 @@
   D("micro-slider-scrub", {
     w: 640, h: 190, dur: 1.9, enter: 0.26,
     best: "Volume, budget, seats: anything your customer can dial in.",
-    tip: "Target sets where the knob stops. The number counts along with it; edit its text to change the unit."
+    tip: "End Value sets where the knob stops. The number counts along with it; edit its text to change the unit."
   }, function (k, c, w) {
     var pct = Math.max(2, Math.min(100, Number(c.targetPct) || 84)), x = 40, W = w - 80, y = 128, to = x + W * pct / 100;
     k.g("Label", { fade: [0.08, 0.26] }, function () { k.text(c.labelText, x, 52, 23, { w: 600, mw: 380, n: "Label" }); });
@@ -216,7 +216,7 @@
   D("micro-copy-confirm", {
     w: 640, h: 116, dur: 1.8, enter: 0.28,
     best: "API keys, invite links and coupon codes.",
-    tip: "The confirmation text is the button label control. Edit the key itself in the precomp's Key layer."
+    tip: "Copied Label is the confirmation text. Edit the key itself in the precomp's Key layer."
   }, function (k, c, w, h) {
     var at = 0.48, label = String(c.buttonLabel || "Copied").replace(/\s*\u2713\s*$/, ""), bw = Math.max(138, Math.min(270, k.width(label, 18, { w: 700 }) + 70)), x = w - bw - 22;
     k.g("Key", { fade: [0.08, 0.26] }, function () {
@@ -240,7 +240,7 @@
   D("micro-reaction-burst", {
     w: 460, h: 340, card: null, dur: 1.6, enter: 0.24,
     best: "Likes, votes and applause on a post, comment or release.",
-    tip: "Spread is how far the hearts fly. The count can be any number, with or without a plus sign."
+    tip: "Burst Spread is how far the hearts fly. Count Label can be any number, with or without a plus sign."
   }, function (k, c, w) {
     var x = w / 2, y = 236, sp = (Number(c.spread) || 36) / 36, at = 0.4, bits = [[-120, -96, 34, "danger", "heart"], [-52, -158, 26, "pink", "heart"], [22, -186, 40, "danger", "heart"], [92, -136, 28, "warning", "star"], [136, -74, 32, "pink", "heart"], [-92, -30, 20, "warning", "star"]];
     bits.forEach(function (b, i) {
@@ -257,7 +257,7 @@
   D("micro-dropdown-pick", {
     w: 520, h: 456, card: null, dur: 2, enter: 0.24,
     best: "Filters, plan pickers and any choose-one moment.",
-    tip: "Active Row is the option that gets picked. Rename the options inside the precomp."
+    tip: "Chosen Row is the option that gets picked. Rename the options inside the precomp."
   }, function (k, c, w) {
     var act = Math.max(0, Math.min(4, Math.round(Number(c.activeIndex) || 0))), opts = [["muted", "Development"], ["info", "Preview"], ["success", "Production"], ["warning", "Staging"], ["danger", "Paused"]];
     k.g("Select field", null, function () {

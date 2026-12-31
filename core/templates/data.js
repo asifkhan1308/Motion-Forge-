@@ -24,7 +24,7 @@
   D("data-kpi-counter", {
     w: 640, h: 390, dur: 2.2, enter: 0.3, csv: "Week 1, 38\nWeek 2, 46\nWeek 3, 43\nWeek 4, 58\nWeek 5, 66\nWeek 6, 81\nWeek 7, 78\nWeek 8, 104",
     best: "The headline number of a results video: revenue, users, savings.",
-    tip: "Prefix, value and suffix are separate controls, so the count works for $284K, 99.9% or 12x. The small bars follow the CSV box."
+    tip: "Prefix, Target Value and Suffix are separate controls, so the count works for $284K, 99.9% or 12x. The small bars follow the chart data box."
   }, function (k, c, w, h) {
     var v = vals(k.data()), down = /^\s*[-\u2212]/.test(c.kpiTrend), n = v.length;
     k.g("Label", { rise: [0.08, 0.3, 14] }, function () {
@@ -43,7 +43,7 @@
   D("data-chart-draw", {
     w: 960, h: 600, dur: 2.2, enter: 0.28, csv: "Jan, 420\nFeb, 560\nMar, 510\nApr, 740\nMay, 690\nJun, 920\nJul, 1180",
     best: "Growth over time: bars rise one by one and the trend line follows.",
-    tip: "Paste your own months in the CSV box. Labels, scale and total update by themselves."
+    tip: "Paste your own months in the chart data box. Labels, scale and total update by themselves."
   }, function (k, c, w, h) {
     var rows = k.data(Math.max(3, Math.min(12, Math.round(Number(c.barCount) || 7)))), v = vals(rows), n = v.length, sc = scale(top(v)), max = sc.max, st = Math.min(0.08, Number(c.stagger) || 0.05), x = 92, y = 162, cw = w - x - 44, ch = h - y - 84, step = cw / n;
     k.g("Header", { rise: [0.06, 0.26, 16] }, function () {
@@ -73,7 +73,7 @@
   D("data-progress-ring", {
     size: function (c) { return c.variant === "linear" ? [760, 220] : [460, 500]; }, dur: 1.9, enter: 0.3,
     best: "Uploads, syncs, goals: anything that fills up and finishes.",
-    tip: "Variant switches between a ring and a straight bar. At 100% a check mark appears."
+    tip: "Style switches between a ring and a straight bar. At 100% a check mark appears."
   }, function (k, c, w, h) {
     var pct = Math.max(0, Math.min(100, Number(c.targetPct) == null ? 100 : Number(c.targetPct))), full = pct >= 100;
     if (c.variant === "linear") {
@@ -103,7 +103,7 @@
   D("data-toast-stack", {
     size: function (c) { return [620, Math.max(1, Math.min(5, Math.round(Number(c.stackCount) || 3))) * 116 - 16]; }, card: null, dur: 2.2, enter: 0.22,
     best: "Good news piling up: deploys, payments, sign-ups.",
-    tip: "Toast Title and Sub change the newest one, on top. The others are text layers in the precomp."
+    tip: "Top Alert and Subtitle change the newest one, on top. The others are text layers in the precomp."
   }, function (k, c, w) {
     var n = Math.max(1, Math.min(5, Math.round(Number(c.stackCount) || 3))), rows = [["check", "success", c.toastTitle, c.toastSub, "now"], ["card", "primary", "Payment received", "Northwind · $4,800", "1m"], ["users", "info", "3 new teammates joined", "Design workspace", "4m"], ["star", "warning", "New five-star review", "App store · 4.9 average", "9m"], ["shield", "violet", "Security scan passed", "0 issues found", "12m"]].slice(0, n), i;
     for (i = n - 1; i >= 0; i--) {
@@ -125,7 +125,7 @@
   D("data-area-sparkline", {
     w: 900, h: 480, dur: 2, enter: 0.3, csv: "Mon, 420\nTue, 455\nWed, 441\nThu, 498\nFri, 530\nSat, 572\nSun, 640",
     best: "A calm revenue or volume chart that draws itself behind a big number.",
-    tip: "The value counts up while the line draws. Paste daily numbers in the CSV box to match your story."
+    tip: "The value counts up while the line draws. Paste daily numbers in the chart data box to match your story."
   }, function (k, c, w, h) {
     var rows = k.data(), v = vals(rows), n = v.length, lo = Math.min.apply(null, v) * 0.82, ch, d = v[0] ? Math.round((v[n - 1] / v[0] - 1) * 100) : 0, pts;
     k.g("Header", { rise: [0.06, 0.28, 18] }, function () {
@@ -143,7 +143,7 @@
   D("data-conversion-funnel", {
     w: 980, h: 600, dur: 2.2, enter: 0.26, csv: "Visited, 12480\nSigned up, 5116\nActivated, 2807\nInvited team, 1244\nUpgraded, 486",
     best: "Showing where people drop off, or how much your product improved it.",
-    tip: "One row per step in the CSV box, biggest first. Percentages are worked out for you."
+    tip: "One row per step in the chart data box, biggest first. Percentages are worked out for you."
   }, function (k, c, w) {
     var rows = k.data().slice(0, 6), v = vals(rows), n = rows.length, st = Math.min(0.1, Number(c.stagger) || 0.08), rh = 440 / n, bw = w - 80 - 210 - 170, x = 250;
     k.g("Header", { rise: [0.06, 0.26, 16] }, function () {
@@ -163,7 +163,7 @@
   D("data-donut-chart", {
     w: 900, h: 500, dur: 2, enter: 0.28, csv: "Enterprise, 46\nTeam, 28\nStarter, 17\nAdd-ons, 9",
     best: "Where the money, time or traffic comes from.",
-    tip: "Up to five slices from the CSV box; anything after that is grouped as Other. The center text is the Metric control."
+    tip: "Up to five slices from the chart data box; anything after that is grouped as Other. Center Label is the text in the middle."
   }, function (k, c, w) {
     var all = k.own ? k.data() : k.data().slice(0, Math.max(2, Math.min(5, Math.round(Number(c.segments) || 4)))), rows, total, cols = ["primary", "secondary", "s3", "s4", "s5"];
     rows = all.length > 5 ? all.slice(0, 4).concat([{ label: "Other", value: sum(vals(all.slice(4))) }]) : all;
@@ -186,7 +186,7 @@
   D("data-activity-feed", {
     size: function (c) { return [760, 104 + Math.max(2, Math.min(6, Math.round(Number(c.stackCount) || 3))) * 92]; }, dur: 2.2, enter: 0.24,
     best: "Proof that things are happening right now in your product.",
-    tip: "Stack Count sets how many events are shown. The first line is the Toast Title control."
+    tip: "Rows sets how many events are shown. The first line is Latest Event."
   }, function (k, c, w) {
     var n = Math.max(2, Math.min(6, Math.round(Number(c.stackCount) || 3))), rows = [["check", "success", c.toastTitle, "api.acme.co", "now"], ["users", "info", "Maya invited 4 teammates", "Design workspace", "12s"], ["card", "primary", "Invoice paid by Northwind", "$1,240.00", "38s"], ["branch", "violet", "Main branch deployed", "Build 2481", "1m"], ["chat", "s3", "New reply in Roadmap", "Devon Park", "2m"], ["key", "danger", "API key rotated", "Production", "4m"]].slice(0, n);
     k.g("Header", { fade: [0.06, 0.24] }, function () {
@@ -210,7 +210,7 @@
   D("data-latency-gauge", {
     w: 640, h: 520, dur: 1.9, enter: 0.3, csv: "Frankfurt, 11\nVirginia, 14\nSingapore, 19",
     best: "Speed claims: a needle settling low on the dial says it faster than a chart.",
-    tip: "KPI value is the reading in milliseconds on a 0 to 100 scale. The three regions come from the CSV box."
+    tip: "Latency (ms) is the reading on a 0 to 100 scale. The three regions come from the chart data box."
   }, function (k, c, w) {
     var v = Math.max(0, Math.min(100, Number(c.kpiValue) || 0)), cx = w / 2, cy = 262, r = 186, i, a, sw = 240, st = -210, rows = k.data().slice(0, 3);
     function ang(p) { return (st + sw * p / 100) * Math.PI / 180; }
@@ -271,7 +271,7 @@
   D("data-mrr-waterfall", {
     w: 1000, h: 600, dur: 2.3, enter: 0.26, csv: "Start, 184\nNew, 42\nExpansion, 31\nContraction, -9\nChurn, -14\nEnd, 234",
     best: "Explaining how a number got from A to B, step by step.",
-    tip: "Use minus signs for losses in the CSV box. The first and last rows are drawn as totals."
+    tip: "Use minus signs for losses in the chart data box. The first and last rows are drawn as totals."
   }, function (k, c, w, h) {
     var rows = k.data().slice(0, 10), n = rows.length, v = vals(rows), run = 0, lo = [], hi = [], max, x = 40, y = 140, cw = w - 80, ch = h - y - 78, step = cw / n, tops = [];
     if (!k.own) { rows = rows.slice(0, Math.max(3, Math.min(6, Math.round(Number(c.barCount) || 6)))); if (rows.length < 6) { rows[rows.length - 1] = { label: "End", value: 0 }; } n = rows.length; v = vals(rows); step = cw / n; }
@@ -301,7 +301,7 @@
   D("data-uptime-bars", {
     w: 1040, h: 230, dur: 1.9, enter: 0.3,
     best: "Trust: status pages, reliability claims, security pages.",
-    tip: "Bar Count sets how many days are shown. One amber day keeps it believable."
+    tip: "Days sets how many bars are shown. One amber day keeps it believable."
   }, function (k, c, w) {
     var n = Math.max(8, Math.min(60, Math.round(Number(c.barCount) || 24))), x = 40, cw = w - 80, step = cw / n, bad = Math.round(n * 0.66), i, chunk = Math.ceil(n / 8), parts = String(c.headline).split("\u00B7");
     k.g("Header", { rise: [0.06, 0.28, 14] }, function () {
@@ -326,7 +326,7 @@
   D("data-csv-bar-race", {
     w: 1080, h: 640, dur: 2.8, enter: 0.22, csv: "Acme, 128\nNorthwind, 104\nGlobex, 91\nInitech, 76\nUmbra, 58\nHooli, 41",
     best: "Market comparisons where your row overtakes everyone.",
-    tip: "The first row in the CSV box is you: it starts last, climbs to its place and keeps your brand color."
+    tip: "The first row in the chart data box is you: it starts last, climbs to its place and keeps your brand color."
   }, function (k, c, w) {
     var rows = k.own ? k.data().slice(0, 8) : k.data(Math.max(3, Math.min(8, Math.round(Number(c.barCount) || 6)))), n = rows.length, v = vals(rows), mx = top(v), rh = Math.min(96, 500 / n), x = 240, bw = w - x - 150, y = 112, order, mine = 0, a = 0.4, b = 0.74;
     order = rows.map(function (r, i) { return i; }).sort(function (p, q) { return v[q] - v[p]; });

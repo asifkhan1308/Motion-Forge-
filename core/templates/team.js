@@ -53,7 +53,7 @@
   D("code-git-diff", {
     w: 940, h: 520, dur: 2.3, enter: 0.24,
     best: "Changelogs and code reviews: what changed, at a glance.",
-    tip: "Stats like +42 -8 are read from Subtext and colored for you. Added lines are green, removed lines red."
+    tip: "Write Diff Stats like +42 -8 and they are colored for you. Added lines are green, removed lines red."
   }, function (k, c, w, h) {
     var st = String(c.subtext).split(/\s+/), L = [[" ", "^kexport function^t ^frender^t(scene) {"], ["-", "  ^kfor^t (^kconst^t layer ^kof^t scene.layers) {"], ["-", "    ^fdraw^t(layer);"], ["-", "  }"], ["+", "  ^kconst^t visible = scene.layers"], ["+", "    .^ffilter^t(onScreen);"], ["+", "  ^fdrawAll^t(visible, { batch: ^ntrue^t });"], [" ", "  ^kreturn^t scene;"], [" ", "}"]], y0 = 116, rh = 42, old = [], neu = [], o = 118, n = 118;
     k.g("File header", null, function () {
@@ -79,7 +79,7 @@
   D("code-cicd-pipeline", {
     w: 1080, h: 330, dur: 2.8, enter: 0.22,
     best: "Release stories: from commit to live without a hitch.",
-    tip: "First and last stage names come from the text boxes. The middle two are text layers you can rename in After Effects."
+    tip: "Stage 1 names the first step and Stage 2 the last one. The two in the middle are text layers you can rename in After Effects."
   }, function (k, c, w, h) {
     var S = [[c.headline, "24s", "box"], ["Test", "1m 12s", "check"], ["Security", "38s", "shield"], [c.subtext, "9s", "rocket"]], n = S.length, x0 = 128, dx = (w - 256) / (n - 1), y = 176, t0 = 0.16, st = 0.19;
     k.g("Header", { fade: [0.02, 0.18] }, function () { k.icon("branch", 58, 56, 24, { c: "muted" }); k.text("main", 82, 56, 20, { w: 700, f: "mono", n: "Branch" }); k.text("Speed up the export queue", 154, 56, 18.5, { c: "muted", mw: 460, n: "Commit" }); });
@@ -102,7 +102,7 @@
   D("code-api-json", {
     w: 900, h: 520, dur: 2.4, enter: 0.24,
     best: "API docs and launches: one request, one clean answer.",
-    tip: "Write the request as POST /v1/charges \u00B7 200 OK. The JSON you type is split into rows and colored on its own."
+    tip: "Write Endpoint as POST /v1/charges · 200 OK. The JSON you type in Payload is split into rows and colored on its own."
   }, function (k, c, w, h) {
     var parts = split(plain(c.urlText), "GET /v1/status"), rq = parts[0].match(/^(\S+)\s+(.*)$/) || ["", "GET", parts[0]], body = String(c.promptText).replace(/^\s*\{|\}\s*$/g, "").split(/,(?![^\[{]*[\]}])/).map(function (s) { return s.replace(/^\s+|\s+$/g, ""); }).filter(Boolean).slice(0, 5), rows = ["{"], extra = ["id: \"ch_91x2\"", "amount: 4900", "currency: \"usd\""], ms = (String(c.promptText).match(/ms["']?\s*:\s*(\d+)/) || [0, 18])[1], mw = k.width(rq[1], 17, { w: 800 }) + 34;
     while (body.length < 5 && extra.length) { body.splice(body.length > 1 ? 1 : 0, 0, extra.pop()); }
@@ -127,7 +127,7 @@
   D("code-npm-install", {
     w: 880, h: 400, dur: 2.4, enter: 0.24,
     best: "Showing how fast people get started.",
-    tip: "Command is typed first, then the bar fills. Subtext is the closing line, a good place for your real install time."
+    tip: "CLI Command is typed first, then the bar fills. Done Message is the closing line, a good place for your real install time."
   }, function (k, c, w, h) {
     terminalBar(k, w, "Terminal");
     k.g("Command", null, function () { k.text("$", 40, 104, 23, { f: "mono", w: 700, c: "success", n: "Prompt" }); k.code([paintCode(c.promptText)], 70, 104, 23, { fx: { do: "type", at: [0.1, 0.36], caret: false }, mw: w - 110 }); });
@@ -149,7 +149,7 @@
   D("code-edge-map", {
     w: 1240, h: 660, dur: 2.6, enter: 0.22,
     best: "Global reach: edge networks, offices, customers around the world.",
-    tip: "Write Headline as 35 Edge Regions \u00B7 12ms. The signals between cities keep travelling for as long as the layer lasts."
+    tip: "Write Regions Label as 35 Edge Regions · 12ms. The signals between cities keep travelling for as long as the layer lasts."
   }, function (k, c, w, h) {
     var hd = split(c.headline, "Global network"), gx = (w - 88) / 63, gy = (h - 170) / 26, X = function (n) { return 44 + n * gx; }, Y = function (n) { return 124 + n * gy; }, sp = lim(num(c.driftSpeed, 1), 0.2, 4),
       C = [["San Francisco", 9, 9, "l"], ["New York", 17, 9, "r"], ["S\u00E3o Paulo", 23, 20, "r"], ["London", 28, 7, "l"], ["Lagos", 31, 14, "l"], ["Mumbai", 44, 13, "r"], ["Tokyo", 56, 9, "r"], ["Sydney", 58, 23, "l"]], W = [[0, 1], [1, 3], [3, 5], [5, 6], [6, 7], [3, 4], [1, 2]];
@@ -178,7 +178,7 @@
   D("code-webhook-stream", {
     size: function (c) { return [720, 128 + Math.round(lim(num(c.stackCount, 3), 1, 6)) * 96]; }, dur: 2.2, enter: 0.26,
     best: "Realtime events arriving one after another.",
-    tip: "Write the first event as invoice.paid \u00B7 200. Stack Count adds more of them, up to six."
+    tip: "Write Event Name as invoice.paid · 200. Events adds more of them, up to six."
   }, function (k, c, w, h) {
     var t = split(c.toastTitle, "invoice.paid"), n = Math.round(lim(num(c.stackCount, 3), 1, 6)), ev = [[t[0], t[1] || "200", "dollar", "success", "now"], ["customer.created", "200", "user", "primary", "1s"], ["subscription.renewed", "200", "refresh", "secondary", "3s"], ["payment.failed", "402", "card", "danger", "8s"], ["report.ready", "200", "chart", "violet", "12s"], ["seat.added", "200", "users", "warning", "20s"]].slice(0, n), rh = 96, y0 = 96, st = 0.6 / n;
     k.g("Header", { fade: [0.02, 0.2] }, function () { k.dot(46, 48, 8, { f: "success", an: { pulse: [25, 100, 0.6] } }); k.text("Live events", 68, 48, 23, { w: 700, n: "Title" }); k.text("POST /hooks", w - 36, 48, 17, { f: "mono", c: "muted", al: "r", n: "Address" }); });
@@ -201,7 +201,7 @@
   D("code-container-scale", {
     w: 920, h: 540, dur: 2.4, enter: 0.24,
     best: "Infrastructure that grows when traffic does.",
-    tip: "Tile Gap and Stagger change the rhythm of the pods. The load line and the pod count always move together."
+    tip: "Gap and Node Stagger change the rhythm of the servers. The load line and the count always move together."
   }, function (k, c, w, h) {
     var n = 12, cols = 4, g = lim(num(c.tileGap, 8), 2, 24) + 4, x0 = 356, y0 = 116, pw = (w - 36 - x0 - g * 3) / 4, ph = (h - 36 - y0 - g * 2) / 3, st = lim(num(c.stagger, 0.06) * 0.8, 0.01, 0.07), i;
     k.g("Header", { fade: [0.02, 0.2] }, function () { k.icon("server", 58, 58, 28, { c: "primary" }); k.text("Production cluster", 86, 58, 24, { w: 700, n: "Title" }); k.pill("Auto-scaling on", w - 36, 58, 17, { al: "r", f: "success/18", c: "success", dot: "success" }); });
@@ -230,7 +230,7 @@
   D("code-sdk-snippet", {
     w: 940, h: 118, dur: 1.9, enter: 0.3,
     best: "The one command you want people to remember.",
-    tip: "Turn off Show Input Box for a bare line of code over footage. The Copied tag is a separate group."
+    tip: "Turn off Show Bar for a bare line of code over footage. The Copied tag is a separate group."
   }, function (k, c, w, h) {
     var bx = w - 158, box = c.showInputBox !== false;
     if (box) { k.g("Command box", null, function () { k.box(16, 16, w - 32, h - 32, { f: "raised", s: "line", sw: 1.5, r: 14 }); }); }
@@ -284,7 +284,7 @@
   D("collab-comment-pin", {
     w: 640, h: 300, dur: 2.2, enter: 0.24,
     best: "Feedback right where it belongs, pinned on the design.",
-    tip: "Headline is the person, Subtext their comment. Duplicate the layer for a whole review thread."
+    tip: "Author is the person, Comment what they say. Duplicate the layer for a whole review thread."
   }, function (k, c, w, h) {
     k.g("Pin", { drop: null, move: [[0, 0, -120, E.OUT], [0.22, 0, 0]], fade: [0, 0.1] }, function () { k._corners(34, 34, 66, 66, [33, 33, 33, 4], { f: "primary" }); k.avatar(67, 67, 25, 4); });
     k.g("Person", { left: [0.14, 0.34, 18] }, function () { k.text(c.headline, 122, 54, 23, { w: 700, mw: 280, n: "Name" }); k.text("Just now", 122, 82, 16.5, { c: "muted", n: "Time" }); k.icon("more", w - 50, 60, 24, { c: "muted" }); });
@@ -297,7 +297,7 @@
   D("collab-avatar-stack", {
     w: 620, h: 150, dur: 1.5, enter: 0.34,
     best: "A quick sign that people are here right now.",
-    tip: "Member Count is the bubble at the end. Swap any avatar for a photo by masking it to the circle."
+    tip: "Extra Count is the bubble at the end. Swap any avatar for a photo by masking it to the circle."
   }, function (k, c, w, h) {
     var n = 5, st = lim(num(c.stagger, 0.06) * 1.2, 0.02, 0.12), i;
     for (i = 0; i < n; i++) { (function (j) { k.g("Person " + (j + 1), { pop: [0.08 + j * st, 0.3 + j * st, 0], left: null }, function () { k.avatar(70 + j * 54, h / 2, 38, j, { ring: "solid", rw: 5 }); }); })(i); }
@@ -308,7 +308,7 @@
   D("collab-slack-alert", {
     size: function (c) { return [760, 148 + Math.round(lim(num(c.stackCount, 2), 1, 5)) * 126]; }, dur: 2.2, enter: 0.26,
     best: "Your product talking to the team's chat.",
-    tip: "Write Title as #releases \u00B7 Shipped v2.4: the first part is the channel, the rest is the first message."
+    tip: "Write Channel as #releases · Shipped v2.4: the first part is the channel, the rest is the first message."
   }, function (k, c, w, h) {
     var t = split(c.toastTitle, "#releases"), n = Math.round(lim(num(c.stackCount, 2), 1, 5)), M = [["Release bot", t[1] || "Shipped a new version", "142 changes, all checks passed", "rocket"], ["Devon Park", "Looks great, sending it to customers", "Reply in thread", null], ["Maya Lin", "Updating the help center now", "Edited", null], ["Release bot", "Error rate is steady at 0.02%", "Live dashboard", "chart"], ["Kenji Ito", "Closing the ticket", "Done", null]].slice(0, n), st = 0.5 / n;
     k.g("Channel", { fade: [0.02, 0.2] }, function () { k._corners(0, 0, w, 76, [k.cr, k.cr, 0, 0], { f: "raised" }); k.line(0, 76, w, 76, { s: "line", sw: 1.5, cap: 1 }); k.text(t[0], 38, 38, 23, { w: 800, mw: 380, n: "Name" }); k.icon("users", w - 88, 38, 21, { c: "muted" }); k.text("48", w - 38, 38, 18, { c: "muted", al: "r", n: "Members" }); });
@@ -317,7 +317,7 @@
       k.g("Message " + (i + 1), { rise: [a, a + 0.2, 26] }, function () {
         if (m[3]) { k.box(36, y, 60, 60, { f: "primary", r: 15 }); k.icon(m[3], 66, y + 30, 33, { c: "on" }); } else { k.avatar(66, y + 30, 30, i + 1); }
         k.text(m[0], 116, y + 13, 20, { w: 700, n: "Name" });
-        if (m[3]) { k.pill("App", 116 + k.width(m[0], 20, { w: 700 }) + 12, y + 13, 12.5, { f: "raised2", c: "muted" }); }
+        if (m[3]) { k.pill("App", 116 + k.width(m[0], 20, { w: 700 }) + 12, y + 13, 14.5, { f: "raised2", c: "muted" }); }
         k.text(m[1], 116, y + 43, 20.5, { mw: w - 156, n: "Text" });
         k.text(m[2], 116, y + 72, 16.5, { c: "muted", mw: w - 156, n: "Detail" });
       });
@@ -328,7 +328,7 @@
   D("collab-kanban-move", {
     w: 1100, h: 580, dur: 2.4, enter: 0.24,
     best: "Progress you can see: a task lands in Done.",
-    tip: "Write the ticket as MF-104 \u00B7 Export AE. The moving card is one group, so you can send it to any column."
+    tip: "Write Ticket Title as MF-104 · Export AE. The moving card is one group, so you can send it to any column."
   }, function (k, c, w, h) {
     var t = split(c.headline, "Task"), cw = (w - 72 - 36) / 3, X = function (i) { return 36 + i * (cw + 18); }, cols = [["To do", "muted", "4"], ["In review", "warning", "3"], [c.subtext, "success", "7"]], tx = X(2) - X(1);
     function ticket(name, x, y, id, title, tag, col, av) {
@@ -355,7 +355,7 @@
   D("collab-calendar-book", {
     w: 960, h: 560, dur: 2.4, enter: 0.24,
     best: "Booking a demo in three clicks.",
-    tip: "Write the meeting as Product Demo \u00B7 10:30: the time picks the matching slot. Subtext is the length."
+    tip: "Write Meeting Title as Product Demo · 10:30: the time picks the matching slot. Duration is the length."
   }, function (k, c, w, h) {
     var t = split(c.headline, "Product demo"), tm = t[1] || "10:30", slots = ["9:00", "9:45", "10:30", "11:15", "14:00"], days = ["M", "T", "W", "T", "F", "S", "S"], x0 = 330, dx = 48, y0 = 164, dy = 54, i, pick = slots.indexOf(tm), sx = w - 236, col = [[], [], [], [], [], [], []];
     if (pick < 0) { pick = 2; slots[2] = tm; }
@@ -381,7 +381,7 @@
   D("collab-team-invite", {
     w: 720, h: 520, dur: 2.4, enter: 0.24,
     best: "Showing how simple it is to bring in the team.",
-    tip: "Change the button label and the sent message follows it with a tick. Rows are groups, so add or remove people freely."
+    tip: "Change Action and the sent message follows it with a tick. Rows are groups, so add or remove people freely."
   }, function (k, c, w, h) {
     var R = [["Maya Lin", "maya@northwind.co", "Admin", 1], ["Devon Park", "devon@northwind.co", "Editor", 4], ["Priya Shah", "priya@northwind.co", "Viewer", 5]], lb = plain(c.buttonLabel);
     k.g("Heading", { fade: [0.02, 0.2] }, function () { k.text(c.headline, 38, 58, 28, { w: 800, mw: w - 130, n: "Title" }); k.icon("x", w - 54, 58, 24, { c: "muted" }); });
@@ -418,7 +418,7 @@
   D("collab-approval-stamp", {
     w: 420, h: 420, dur: 1.8, enter: 0.3,
     best: "The satisfying end of a review.",
-    tip: "Use Ring for a badge or Linear for a flat bar. Target sets how far it fills before the tick appears."
+    tip: "Style switches between a ring and a flat bar. Progress % sets how far it fills before the tick appears."
   }, function (k, c, w, h) {
     var pct = lim(num(c.targetPct, 100), 1, 100), cx = w / 2, cy = 172, i, full = pct >= 99;
     if (c.variant === "linear") {

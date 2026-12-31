@@ -123,11 +123,11 @@
 
   /* ---------- Modifiers: details only, nothing new is added ---------- */
 
-  D("ui-isometric-float", { sample: "card", dur: 1, best: "Giving a flat screenshot depth while it enters.", tip: "Works on the layer you have selected. Pitch and Yaw set the lean; the layer switches to 3D by itself." });
-  D("type-blur-sharp", { sample: "words", dur: 0.9, best: "Headlines and logos that should arrive softly.", tip: "Select your text layer first. Blur Amount is where it starts, Start Scale adds a slight push." });
+  D("ui-isometric-float", { sample: "card", dur: 1, best: "Giving a flat screenshot depth while it enters.", tip: "Works on the layer you have selected. Pitch X and Yaw Y set the lean; the layer switches to 3D by itself." });
+  D("type-blur-sharp", { sample: "words", dur: 0.9, best: "Headlines and logos that should arrive softly.", tip: "Select your text layer first. Start Blur is where it starts, Start Scale adds a slight push." });
   D("cam-auto-zoom", { sample: "scene-a", dur: 1.1, best: "Guiding eyes to one corner of a screen recording.", tip: "Focus X and Y say which point ends up in the middle, in percent of the frame. Apply it to the recording layer." });
-  D("cam-parallax-scroll", { sample: "page", dur: 3.6, best: "Scrolling a long page screenshot.", tip: "Scroll Distance is how far it travels. With more than one stop it pauses on the way, so people can read." });
-  D("cam-rack-focus", { sample: "words", dur: 0.9, best: "Bringing one element into focus after another.", tip: "Apply it to the layer that should become sharp. Put the same preset, reversed, on the one that should not." });
+  D("cam-parallax-scroll", { sample: "page", dur: 3.6, best: "Scrolling a long page screenshot.", tip: "Scroll Distance is how far it travels. Pauses sets how often it rests on the way, so people can read." });
+  D("cam-rack-focus", { sample: "words", dur: 0.9, best: "Bringing one element into focus after another.", tip: "Apply it to the layer that should become sharp. Blur Depth is how soft it starts." });
   D("cam-flyover-orbit", { sample: "card", dur: 1.4, best: "A sweeping first look at a dashboard.", tip: "Select a flat screenshot or a MotionForge card. Start it on the cut for a stronger entrance." });
   D("cam-crop-zoom", { sample: "scene-a", dur: 0.9, best: "A quick push-in on something that just changed.", tip: "Keep Zoom under 150% on 1080p recordings so text stays sharp." });
   D("cam-ken-burns", { sample: "scene-a", dur: 3, best: "Keeping still screenshots alive under a voice-over.", tip: "Stretch Duration to the whole shot; the drift stays slow and even." });
@@ -138,7 +138,7 @@
   D("cam-spotlight-box", {
     full: true, over: true, dur: 1.6, enter: 0.3,
     best: "Dimming everything except one button or panel in a recording.",
-    tip: "Move the whole layer so the frame sits on your target. Box Width resizes the bright area."
+    tip: "Move the whole layer so the frame sits on your target. Cutout Width resizes the bright area."
   }, function (k, c, w, h) {
     var u = unit(w, h), bw = w * Math.max(12, Math.min(90, Number(c.boxWidth) || 42)) / 100, bh = Math.min(h * 0.8, bw * 0.56), x = (w - bw) / 2, y = (h - bh) / 2, dim = "black/" + Math.round((Number(c.dimOpacity) || 0.62) * 100), far = Math.max(w, h), a = 0.05, b = 0.5;
     k.g("Dim top", { slide: [a, b, 0, -y * 0.9, E.INOUT] }, function () { k.box(-far, -far, w + far * 2, far + y, { f: dim, rr: 0 }); });
@@ -197,7 +197,7 @@
   D("cam-diagonal-cut", {
     full: true, mid: 0.5, dur: 0.95,
     best: "Energetic section changes in promos and reels.",
-    tip: "Tilt sets the angle of the bands. They use your brand's two colors, so the cut feels designed."
+    tip: "Angle tilts the bands. They use your brand's two colors, so the cut feels designed."
   }, function (k, c, w, h) {
     var sg = c.direction === "right" ? 1 : -1, lean = Math.tan((Number(c.tiltY) || 14) * Math.PI / 180) * h / 2;
     [["Accent band", "secondary", 0.2], ["Brand band", "primary", 0.12], ["Cover band", "bg", 0.04]].forEach(function (b, i) {
@@ -213,7 +213,7 @@
   D("tr-glass-wipe", {
     full: true, mid: 0.5, dur: 1.1,
     best: "Clean product demos: a pane of glass slides over the cut.",
-    tip: "Place your cut under the marker in the middle. Frost Opacity is how see-through the leading edge is."
+    tip: "Place your cut under the marker in the middle. Glass Frost is how see-through the leading edge is."
   }, function (k, c, w, h) {
     var up = c.direction === "bottom-up", sg = c.direction === "right-to-left" ? -1 : 1, L = up ? h : w, T = up ? w : h, frost = Math.round((Number(c.frostOpacity) || 0.62) * 100), D2 = L * 1.9, g = Number(c.edgeGlow) || 0;
     function pane(a, b, col) { if (up) { k.box(-4, h - b, w + 8, b - a, { f: col, rr: 0 }); } else { k.box(sg > 0 ? a : w - b, -4, b - a, h + 8, { f: col, rr: 0 }); } }
@@ -233,7 +233,7 @@
   D("tr-iris-spotlight", {
     full: true, mid: 0.5, dur: 1.2,
     best: "Closing on one detail and opening on the next scene.",
-    tip: "Origin X and Y are the point the iris closes on, so aim it at the thing that matters."
+    tip: "Origin X and Origin Y are the point the circle closes on, so aim it at the thing that matters."
   }, function (k, c, w, h) {
     var ox = w * (Number(c.originX) || 50) / 100, oy = h * (Number(c.originY) || 50) / 100, R = Math.sqrt(w * w + h * h) * 0.86, n = 12, i;
     for (i = 0; i < n; i++) {
@@ -254,7 +254,7 @@
   D("tr-blinds-slat", {
     full: true, mid: 0.5, dur: 1.15,
     best: "Moving between chapters in longer walkthroughs.",
-    tip: "Slat Count changes the rhythm; a higher Stagger makes it ripple across the frame."
+    tip: "Slats changes the rhythm; a higher Slat Stagger makes it ripple across the frame."
   }, function (k, c, w, h) {
     var n = Math.max(3, Math.min(20, Math.round(Number(c.slatCount) || 8))), st = Math.min(0.24 / Math.max(1, n - 1), (Number(c.stagger) || 0.04) * 0.6), sw = w / n, i;
     for (i = 0; i < n; i++) {
@@ -272,7 +272,7 @@
   D("tr-liquid-morph", {
     full: true, mid: 0.5, dur: 1.25,
     best: "Playful brands: a wave of color washes the old scene away.",
-    tip: "Curve Depth is how big the wave is. The two leading waves use your brand colors."
+    tip: "Wave Bulge is how big the wave is. The two leading waves use your brand colors."
   }, function (k, c, w, h) {
     var sg = c.direction === "right-to-left" ? -1 : 1, d = w * (Number(c.curveDepth) || 35) / 100 * 0.36;
     function wave(x0, x1, col, ph) {
@@ -292,7 +292,7 @@
   D("tr-zoom-portal", {
     full: true, mid: 0.5, dur: 1,
     best: "Diving from an overview into a feature.",
-    tip: "Zoom Depth pushes the frames past the camera. Add Motion Blur in the timeline for extra speed."
+    tip: "Warp Depth pushes the frames past the camera. Add Motion Blur in the timeline for extra speed."
   }, function (k, c, w, h) {
     var u = unit(w, h), out = Math.max(110, Number(c.zoomDepth) || 220), i;
     if (c.streakLines !== false) {
@@ -311,7 +311,7 @@
   D("tr-glitch-slice", {
     full: true, mid: 0.5, dur: 0.6,
     best: "Tech and gaming cuts that hit hard and fast.",
-    tip: "Pair it with the Digital Glitch sound. More Slices looks busier, RGB Split widens the color edges."
+    tip: "Pair it with the Digital Glitch sound. More Slice Bands looks busier, RGB Split widens the color edges."
   }, function (k, c, w, h) {
     var n = Math.max(3, Math.min(20, Math.round(Number(c.slices) || 7))), sp = (Number(c.rgbSplit) || 8) * 2.4 * unit(w, h), i;
     for (i = 0; i < n; i++) {
@@ -330,7 +330,7 @@
   D("tr-shutter-split", {
     full: true, mid: 0.5, dur: 1,
     best: "A confident chapter break with a line of light where the doors meet.",
-    tip: "Angle tilts the seam. At 0 it closes like a camera shutter, at 15 to 20 it feels more dynamic."
+    tip: "Blade Angle tilts the seam. At 0 it closes like a camera shutter, at 15 to 20 it feels more dynamic."
   }, function (k, c, w, h) {
     var a = (Number(c.angle) || 0) * Math.PI / 180, R = Math.sqrt(w * w + h * h), nx = -Math.sin(a), ny = Math.cos(a), tx = Math.cos(a), ty = Math.sin(a), cx = w / 2, cy = h / 2;
     function door(sg, col) {
@@ -350,11 +350,11 @@
   D("tr-card-flip-3d", {
     full: true, mid: 0.5, dur: 1.2,
     best: "Turning from a problem to its answer.",
-    tip: "Axis picks a sideways or a head-over-heels flip. Swap the mark on the card for your logo."
+    tip: "Flip Axis picks a sideways or a head-over-heels flip. Swap the mark on the card for your logo."
   }, function (k, c, w, h) {
     var u = unit(w, h), v = c.axis === "vertical", thin = Math.max(0, Math.cos((Number(c.tiltY) || 180) * Math.PI / 360) * 100);
     function s(a, b) { return v ? [b, a] : [a, b]; }
-    k.g("Card", { op: [[0, 0, E.EVEN], [0.03, 100, E.EVEN], [0.97, 100, E.EVEN], [1, 0]], scale: [[0, s(thin, 46), E.OUT], [0.26, s(54, 54), E.INOUT], [0.46, s(130, 130), E.EVEN], [0.54, s(130, 130), E.INOUT], [0.74, s(54, 54), E.IN], [1, s(thin, 46)]] }, function () {
+    k.g("Turning card", { op: [[0, 0, E.EVEN], [0.03, 100, E.EVEN], [0.97, 100, E.EVEN], [1, 0]], scale: [[0, s(thin, 46), E.OUT], [0.26, s(54, 54), E.INOUT], [0.46, s(130, 130), E.EVEN], [0.54, s(130, 130), E.INOUT], [0.74, s(54, 54), E.IN], [1, s(thin, 46)]] }, function () {
       k.box(0, 0, w, h, { f: "primary", rr: 64 * u });
       k.box(14 * u, 14 * u, w - 28 * u, h - 28 * u, { f: "bg", rr: 52 * u });
       k.box(60 * u, 60 * u, w - 120 * u, h - 120 * u, { s: "line", sw: 4 * u, rr: 34 * u });
@@ -367,7 +367,7 @@
   D("tr-fade-blur-dissolve", {
     full: true, mid: 0.5, dur: 1.2,
     best: "Soft scene changes for calm, high-end films.",
-    tip: "Blur Amount sets how soft the lights are. Great under a line of voice-over, where a hard cut would jar."
+    tip: "Peak Blur sets how soft the lights are. Great under a line of voice-over, where a hard cut would jar."
   }, function (k, c, w, h) {
     var u = unit(w, h), bl = (Number(c.blurAmount) || 22) * 7 * u, sc = 100 + (Number(c.scaleBump) || 0) * 3;
     k.g("Veil", { op: [[0, 0, E.INOUT], [0.46, 100, E.EVEN], [0.54, 100, E.INOUT], [1, 0]] }, function () { k.box(-4, -4, w + 8, h + 8, { f: "bg", rr: 0 }); });
@@ -422,7 +422,7 @@
   D("bg-mesh-aura", {
     full: true, dur: 3,
     best: "Soft color behind quotes, pricing and end cards.",
-    tip: "Uses your two brand colors first. Spread makes the clouds larger, Opacity calms them down."
+    tip: "Uses your two brand colors first. Softness makes the clouds larger and softer, Intensity sets how strong they are."
   }, function (k, c, w, h) {
     var n = Math.max(2, Math.min(8, Math.round(Number(c.blobCount) || 3))), r = Math.max(w, h) * (Number(c.auraSpread) || 52) / 100 * 0.5, a = Math.round((Number(c.auraOpacity) || 0.45) * 100), cols = ["primary", "secondary", "violet", "pink", "info"], pos = [[0.22, 0.28], [0.8, 0.3], [0.56, 0.88], [0.1, 0.86], [0.92, 0.84], [0.5, 0.1], [0.34, 0.6], [0.7, 0.62]], i;
     base(k, w, h);
@@ -476,7 +476,7 @@
   D("bg-horizon-grid", {
     full: true, dur: 2.4,
     best: "Launch titles with a retro, forward-moving feel.",
-    tip: "The floor rolls toward the camera and loops cleanly. Horizon moves the skyline up or down."
+    tip: "The floor rolls toward the camera and loops cleanly. Horizon Height moves the skyline up or down."
   }, function (k, c, w, h) {
     var u = unit(w, h), hy = h * Math.max(20, Math.min(75, Number(c.horizonY) || 42)) / 100, q = 1.36, i, y, sec = 1.5 / speed(c), sun = 170 * u;
     base(k, w, h);
@@ -533,7 +533,7 @@
   D("bg-spotlight-beam", {
     full: true, dur: 2.2,
     best: "Putting a product or a name on stage.",
-    tip: "Stand your subject in the pool of light. Beam Width opens the cone."
+    tip: "Stand your subject in the pool of light. Beam Spread opens the cone."
   }, function (k, c, w, h) {
     var u = unit(w, h), bw = w * (Number(c.beamWidth) || 48) / 100, a = Number(c.auraOpacity) || 0.4, top = 30 * u, fy = h * 0.88, i;
     base(k, w, h);
@@ -552,7 +552,7 @@
   D("bg-circuit-lines", {
     full: true, dur: 2.4,
     best: "Infrastructure, integrations and data moving between systems.",
-    tip: "Each trace carries a pulse that never stops. Trace Count adds more wires."
+    tip: "Each trace carries a pulse that never stops. Traces adds more wires."
   }, function (k, c, w, h) {
     var u = unit(w, h), n = Math.max(2, Math.min(14, Math.round(Number(c.traceCount) || 5))), sp = speed(c), i, traces = [];
     base(k, w, h);
@@ -572,7 +572,7 @@
   D("bg-glass-orbs", {
     full: true, dur: 3,
     best: "Soft, premium depth behind a headline or phone.",
-    tip: "Orbs float at their own pace. Spread sets their size, Opacity how solid the glass looks."
+    tip: "Orbs float at their own pace. Orb Size and Opacity set how large and how solid the glass looks."
   }, function (k, c, w, h) {
     var n = Math.max(2, Math.min(8, Math.round(Number(c.blobCount) || 4))), r0 = Math.min(w, h) * (Number(c.auraSpread) || 36) / 100 * 0.62, a = Math.round((Number(c.auraOpacity) || 0.35) * 100), pos = [[0.18, 0.3, 1], [0.82, 0.64, 1.2], [0.66, 0.2, 0.62], [0.32, 0.82, 0.74], [0.06, 0.74, 0.5], [0.94, 0.22, 0.56], [0.5, 0.52, 0.4], [0.5, 0.94, 0.5]], cols = ["primary", "secondary", "violet", "pink"], i;
     base(k, w, h);
@@ -654,7 +654,7 @@
   D("bg-wave-contour", {
     full: true, dur: 3,
     best: "Maps, sound, climate and calm data stories.",
-    tip: "Wave Height and Line Count shape the landscape. Two lines take your brand color."
+    tip: "Wave Depth and Contour Lines shape the landscape. Two lines take your brand color."
   }, function (k, c, w, h) {
     var u = unit(w, h), n = Math.max(3, Math.min(26, Math.round(Number(c.lineCount) || 10))), amp = (Number(c.waveAmp) || 22) * 3.4 * u, sp = speed(c), i;
     base(k, w, h);
@@ -709,7 +709,7 @@
   }
   function decay(p) { return Math.pow(1 - p, 1.8); }
   sound("sfx-glass-whoosh", "Glass whoosh", "wifi", "secondary", "Under slides, wipes and camera moves.", "Start it a few frames before the move so the peak lands on the fastest moment.", function (p, i) { return Math.sin(p * Math.PI) * (0.7 + 0.3 * rnd(i)); });
-  sound("sfx-soft-pop", "Soft pop", "chat", "primary", "Cards, badges and toasts arriving.", "Vary Pitch a little between items in a list so it sounds natural.", function (p, i) { return decay(p) * (0.75 + 0.25 * rnd(i)); });
+  sound("sfx-soft-pop", "Soft pop", "chat", "primary", "Cards, badges and toasts arriving.", "Vary Base Pitch a little between items in a list so it sounds natural.", function (p, i) { return decay(p) * (0.75 + 0.25 * rnd(i)); });
   sound("sfx-micro-click", "Switch click", "target", "info", "Cursor clicks, toggles and keycaps.", "Place it exactly on the frame where the button is pressed.", function (p) { return p < 0.12 ? 1 : (p < 0.3 ? 0.28 : 0.06); });
   sound("sfx-ai-chime", "Sparkle chime", "spark", "violet", "AI answers, magic moments and reveals.", "Let it ring over the cut; it hides the join.", function (p, i) { return (0.4 + 0.6 * Math.abs(Math.sin(p * 9))) * (1 - p * 0.8) * (0.8 + 0.2 * rnd(i)); });
   sound("sfx-metric-tick", "Counter ticks", "chart", "success", "Numbers counting up and progress bars.", "Match Duration to your counter so the last tick meets the final number.", function (p, i) { return i % 4 === 0 ? 1 - p * 0.3 : 0.14; });

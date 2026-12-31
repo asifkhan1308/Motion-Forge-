@@ -260,7 +260,7 @@
   D("ui-theme-wipe", {
     w: 1080, h: 640, dur: 2, enter: 0.32,
     best: "Announcing dark mode, or showing that every screen has two themes.",
-    tip: "The two label controls name the themes. The sweep is an animated mask on the second page's layers, so you can retime it inside the precomp."
+    tip: "From Theme and To Theme name the two looks. The sweep is an animated mask on the second page's layers, so you can retime it inside the precomp."
   }, function (k, c, w, h) {
     var lightFirst = !/dark/i.test(String(c.leftLabel));
     k.layer("First theme", { theme: lightFirst ? "light" : "dark" });
@@ -379,7 +379,7 @@
   D("ui-ipad-stage", {
     w: 1080, h: 760, card: null, dur: 2.2, enter: 0.38,
     best: "Design, drawing and planning apps on a tablet.",
-    tip: "App title is in URL text. The canvas shapes are ordinary shape groups, so replace them with your own artwork."
+    tip: "Screen Label names the app. The canvas shapes are ordinary shape groups, so replace them with your own artwork."
   }, function (k, c, w, h) {
     var b = 26, x = b, y = b, ww = w - b * 2, hh = h - b * 2, br = k.pal.brutalist;
     k.g("Tablet", null, function () {
@@ -422,7 +422,7 @@
   D("ui-card-stack", {
     w: 900, h: 620, card: null, dur: 2.2, enter: 0.3,
     best: "Multi-step flows such as checkout, onboarding or approvals.",
-    tip: "Stagger controls how far apart the three windows arrive. The front window's texts are all separate layers."
+    tip: "Card Stagger controls how far apart the three windows arrive. The front window's texts are all separate layers."
   }, function (k, c, w, h) {
     var st = Math.max(0.03, Math.min(0.14, Number(c.stagger) || 0.08)), W = 760, H = 480, a = 0.06;
     function panel(x, y, i, label) {

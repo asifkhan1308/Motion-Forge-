@@ -32,7 +32,7 @@
   D("ai-prompt-submit", {
     w: 940, h: 240, dur: 2.2, enter: 0.28,
     best: "Showing an AI feature from the user's side: ask, press send, done.",
-    tip: "Type your own prompt and the pointer still lands on the button. Border Glow sets how magical the edge feels."
+    tip: "Type your own Prompt Query and the pointer still lands on the button. Border Glow sets how magical the edge feels."
   }, function (k, c, w, h) {
     glowEdge(k, w, h, num(c.glowBoost, 12));
     k.text(c.promptText, 38, 62, 31, { w: 500, mw: w - 76, fx: { do: "type", at: [0.14, 0.5] }, n: "Prompt" });
@@ -57,7 +57,7 @@
   D("ai-stream-response", {
     size: function (c) { return [880, 270 + Math.round(lim(num(c.lines, 4), 1, 8)) * 44]; }, dur: 2.8, enter: 0.24,
     best: "An assistant's answer appearing word by word.",
-    tip: "Set Lines to match your story length, then rewrite each line in After Effects: every sentence is its own text layer."
+    tip: "Set Output Lines to match your story length, then rewrite each line in After Effects: every sentence is its own text layer."
   }, function (k, c, w, h) {
     var n = Math.round(lim(num(c.lines, 4), 1, 8)), i, a = 0.24, b = 0.8, st = (b - a) / n, S = [
       "New plans brought in most of the growth this quarter.", "Teams on annual billing stayed 18% longer than before.",
@@ -86,7 +86,7 @@
   D("ai-node-workflow", {
     w: 1040, h: 460, dur: 2.4, enter: 0.24,
     best: "Explaining an automation: what starts it and what it does.",
-    tip: "Trigger and action names come from the two text boxes. Every step is a named group, so you can add a fourth in After Effects."
+    tip: "Trigger Node names the first box, Action Node one of the results. Every step is a named group, so you can add another in After Effects."
   }, function (k, c, w, h) {
     var nodes = [
       ["trigger", 44, 190, c.headline, "New form entry", "bolt", "warning", 0.1], ["ai", 390, 190, "Sort and score", "Model picks a tag", "spark", "primary", 0.3],
@@ -121,7 +121,7 @@
   D("ai-reasoning-steps", {
     w: 700, h: 470, dur: 2.8, enter: 0.22,
     best: "Building trust: show the steps an agent takes before it answers.",
-    tip: "Stagger sets the pause between steps. Rename each step to match what your product really does."
+    tip: "Step Stagger sets the pause between steps. Rename each step to match what your product really does."
   }, function (k, c, w, h) {
     var st = lim(num(c.stagger, 0.12) * 1.35, 0.05, 0.19), rows = [["Read the question", "Found 3 goals", "chat"], ["Searched the workspace", "12 files, 4 dashboards", "search"], ["Compared the numbers", "Q2 against Q3", "chart"], ["Wrote the answer", "Checked every figure", "edit"]], t0 = 0.18;
     k.g("Header", { fade: [0.02, 0.18] }, function () {
@@ -147,7 +147,7 @@
   D("ai-voice-wave", {
     w: 780, h: 270, dur: 2, enter: 0.3,
     best: "Voice assistants, dictation and call features.",
-    tip: "The bars keep moving for as long as the layer lasts. Bars and Amplitude change how busy the voice looks."
+    tip: "The bars keep moving for as long as the layer lasts. Wave Bars and Amplitude change how busy the voice looks."
   }, function (k, c, w, h) {
     var n = Math.round(lim(num(c.barCount, 17), 5, 40)), amp = lim(num(c.waveAmp, 68), 10, 120) * 1.24, x0 = 190, ww = w - x0 - 130, i, step = ww / n, cy = 104;
     k.g("Orb glow", { breathe: [80, 122, 0.8] }, function () { k.dot(98, cy, 56, { f: "primary/70" }); }, { blur: 26 });
@@ -170,7 +170,7 @@
   D("ai-magic-rewrite", {
     w: 980, h: 380, dur: 2.4, enter: 0.24,
     best: "Writing tools: a clumsy sentence turns into a sharp one.",
-    tip: "Headline is the improved sentence. Edit the grey original in After Effects so the before and after tell your own story."
+    tip: "Polished Copy is the improved sentence. Edit the gray original in After Effects so the before and after tell your own story."
   }, function (k, c, w, h) {
     var y = 190, t = k.set.controls.headline;
     k.g("Page", { fade: [0, 0.2] }, function () { k.bars(44, 60, [w * 0.62, w * 0.5], 14, 20, { f: "raised2" }); k.bars(44, h - 84, [w * 0.72, w * 0.4], 14, 20, { f: "raised2" }); });
@@ -195,7 +195,7 @@
   D("ai-doc-scan", {
     w: 960, h: 640, dur: 2.6, enter: 0.24,
     best: "Invoice, contract and receipt automation.",
-    tip: "Document number and total fill in twice: on the page and in the extracted fields. Keep them the same if you edit in After Effects."
+    tip: "Doc Type and Extracted fill in twice: on the page and in the fields. Keep them the same if you edit in After Effects."
   }, function (k, c, w, h) {
     var px = 44, py = 44, pw = 420, ph = h - 88, fields = [["Invoice", c.headline, "file", 0.34], ["Vendor", "Northwind Ltd", "home", 0.44], ["Due date", "30 June", "cal", 0.54], ["Total", c.subtext, "dollar", 0.68]];
     k.layer("Document", { theme: "light", shadow: 1 });
@@ -234,7 +234,7 @@
   D("ai-smart-tags", {
     w: 800, h: 330, dur: 1.9, enter: 0.3,
     best: "Support inboxes and CRMs that sort themselves.",
-    tip: "Separate tags with a dot, like Priority \u00B7 Billing. Lines sets how many of them appear."
+    tip: "Separate the tags in Item Title with a dot, like Priority · Billing. Fields sets how many of them appear."
   }, function (k, c, w, h) {
     var tags = split(c.headline, "Priority").slice(0, Math.max(1, Math.round(num(c.lines, 3)))), cols = ["danger", "primary", "warning", "success", "violet", "pink"], x = 40, y = h - 60;
     k.g("Message", { fade: [0.02, 0.24] }, function () {
@@ -256,7 +256,7 @@
   D("ai-agent-handoff", {
     w: 1080, h: 420, dur: 2.8, enter: 0.22,
     best: "Multi-agent stories: each one does its part and passes it on.",
-    tip: "The two text boxes name the first agents. The document that travels between them is its own group, ready to restyle."
+    tip: "Agent A and Agent B name the first two. The document that travels between them is its own group, ready to restyle."
   }, function (k, c, w, h) {
     var ag = [[c.headline, "Reads 12 sources", "search", "secondary", 0.12, 0.34], [c.subtext, "Drafts the summary", "edit", "primary", 0.4, 0.62], ["Review", "Checks every fact", "shield", "success", 0.68, 0.9]], cw = 288, x0 = 44, gap = (w - 88 - cw * 3) / 2;
     k.g("Header", { fade: [0.02, 0.18] }, function () { k.text("Weekly market brief", x0, 52, 25, { w: 700, n: "Title" }); k.pill("3 agents", w - 44, 52, 16, { al: "r", f: "raised", s: "line", c: "muted", icon: "users" }); });
@@ -283,7 +283,7 @@
   D("ai-token-meter", {
     w: 640, h: 330, dur: 1.8, enter: 0.32,
     best: "Speed claims for models, search and infrastructure.",
-    tip: "Prefix, value and suffix are separate settings, so 420 tok/s can become 18 ms or 3.2x."
+    tip: "Prefix, Tokens/s and Unit are separate controls, so 420 tok/s can become 18 ms or 3.2x."
   }, function (k, c, w, h) {
     var i, n = 26;
     k.g("Heading", { fade: [0.04, 0.3] }, function () { k.icon("bolt", 56, 56, 28, { c: "primary" }); k.text(c.metricLabel, 86, 56, 20, { c: "muted", w: 600, mw: 300, n: "Label" }); });
@@ -315,7 +315,7 @@
     w: 1240, h: 680, card: null, dur: 2.2, enter: 0.24,
     csv: "Starter, 19\nTeam, 49\nScale, 99",
     best: "The price reveal: three plans, the middle one stands out.",
-    tip: "Paste your own plans as Name, price in the Data box, or just change Pro Price. The featured plan is always the middle one."
+    tip: "Paste your own plans as Name, price in the chart data box, or just change Pro Price. The featured plan is always the middle one."
   }, function (k, c, w, h) {
     var rows = k.data(3).slice(0, 4), n = rows.length, mid = Math.floor((n - 1) / 2 + 0.5), gap = 28, cw = (w - gap * (n - 1)) / n, st = lim(num(c.stagger, 0.08), 0.02, 0.2), pre = (String(c.proPrice).match(/^[^0-9]*/) || ["$"])[0] || "$",
       info = [["For side projects", ["1 project", "3 GB storage", "Email support", "Weekly backups"], "Start free"], ["For growing teams", ["Unlimited projects", "Live comments", "Usage reports", "Priority support", "Daily backups"], "Choose plan"], ["For big companies", ["Everything in Team", "Single sign-on", "Audit log", "99.9% uptime"], "Talk to us"], ["Made to measure", ["Private cloud", "Named contact", "Custom terms", "Training"], "Talk to us"]];
@@ -344,7 +344,7 @@
   D("cta-billing-toggle", {
     w: 700, h: 320, dur: 1.9, enter: 0.3,
     best: "Showing what people save when they pay yearly.",
-    tip: "Write the label as Annual \u00B7 Save 20%: the part after the dot becomes the badge. Initial State picks the direction."
+    tip: "Write Savings Label as Annual · Save 20%: the part after the dot becomes the badge. Direction picks the way it flips."
   }, function (k, c, w, h) {
     var on = c.initialState !== "on-to-off", lab = split(plain(c.labelText), "Annual"), s = lim(num(c.switchScale, 1), 0.5, 1.6), tw = 118 * s, th = 64 * s, cx = w / 2 - 20, y = 92, badge = lab[1] || "Save 20%";
     k.g("Monthly", { op: on ? [[0.4, 100], [0.56, 45]] : [[0.4, 45], [0.56, 100]] }, function () { k.text("Monthly", cx - tw / 2 - 26, y, 26, { w: 700, al: "r", n: "Text" }); });
@@ -386,7 +386,7 @@
   D("cta-waitlist-input", {
     w: 840, h: 300, dur: 2.4, enter: 0.26,
     best: "Collecting sign-ups before launch day.",
-    tip: "Type any address in Prompt; it is written out live. The count underneath is an ordinary text layer."
+    tip: "Type any address in Email Sample; it is written out live. The count underneath is an ordinary text layer."
   }, function (k, c, w, h) {
     var bw = 220, bx = w - 40 - bw;
     glowEdge(k, w, h, num(c.glowBoost, 10) * 0.8);
@@ -403,7 +403,7 @@
   D("cta-logo-marquee", {
     w: 1400, h: 220, dur: 2.4, enter: 0.3,
     best: "Social proof: the companies that already trust you.",
-    tip: "Swap each name and icon for a real customer logo. The strip never stops, and Drift Speed sets the pace."
+    tip: "Swap each name and icon for a real customer logo. The strip never stops, and Scroll Speed sets the pace."
   }, function (k, c, w, h) {
     var L = [["Northwind", "send"], ["Lumina", "sun"], ["Acme", "bolt"], ["Orbital", "globe"], ["Halcyon", "wifi"], ["Vertex", "layers"], ["Bluebird", "heart"], ["Nimbus", "cloud"]].map(function (g) { return [g[0], g[1], k.width(g[0], 29, { w: 700 }) + 116]; }),
       D2 = L.reduce(function (n, g) { return n + g[2]; }, 0), T = D2 / (110 * Math.max(0.2, num(c.driftSpeed, 1))), x0 = w - 150, run = x0 - 60, y = 142, from = 0;
@@ -421,7 +421,7 @@
   D("cta-testimonial-card", {
     w: 940, h: 430, dur: 2.2, enter: 0.28,
     best: "One strong customer quote between two product shots.",
-    tip: "Write the name as Maya Lin \u00B7 VP Design to fill both lines. Long quotes wrap and shrink on their own."
+    tip: "Write Author as Maya Lin · VP Design to fill both lines. Long quotes wrap and shrink on their own."
   }, function (k, c, w, h) {
     var who = split(c.subtext, "Maya Lin"), q = String(c.headline).replace(/^[\s"\u201C]+|[\s"\u201D]+$/g, "");
     k.g("Quote mark", { pop: [0.04, 0.26, 0] }, function () { k.poly([[48, 92], [48, 66, 0, 0, 0, -22], [80, 34, -20, 4, 0, 0], [80, 46, 0, 0, -10, 4], [66, 66, 2, -12, 0, 0], [80, 66], [80, 92]], { f: "primary", close: 1 }); k.poly([[92, 92], [92, 66, 0, 0, 0, -22], [124, 34, -20, 4, 0, 0], [124, 46, 0, 0, -10, 4], [110, 66, 2, -12, 0, 0], [124, 66], [124, 92]], { f: "primary", close: 1 }); });
@@ -439,7 +439,7 @@
   D("cta-feature-matrix", {
     w: 940, h: 600, dur: 2.2, enter: 0.24,
     best: "Side-by-side comparisons with an older tool.",
-    tip: "Write Headline as Pro vs Legacy and both columns are named for you. Rows are single text layers, quick to rewrite."
+    tip: "Write Column Title as Pro vs Legacy and both columns are named for you. Rows are single text layers, quick to rewrite."
   }, function (k, c, w, h) {
     var vs = String(c.headline).split(/\s+vs\.?\s+/i), rows = [["Unlimited projects", 1, 0], ["Live comments", 1, 0], ["Version history", 1, 1], ["Usage reports", 1, 0], ["Priority support", 1, 0], ["Export to video", 1, 1]], x1 = w - 330, x2 = w - 124, y0 = 146, rh = 68, st = lim(num(c.stagger, 0.08) * 0.75, 0.02, 0.1);
     k.g("Column highlight", { growY: [0.06, 0.4, "t"] }, function () { k.box(x1 - 96, 26, 192, h - 52, { f: "primary/16", s: "primary/70", sw: 2.5, r: 18 }); });
@@ -518,7 +518,7 @@
   D("cta-brutalist-card", {
     w: 1000, h: 560, card: null, dur: 1.7, enter: 0.36,
     best: "Loud launches, drops and anything that should not look like everyone else.",
-    tip: "Headline is set in capitals and sized to fit. Pick two clashing brand colors for the full effect."
+    tip: "Launch Headline is set in capitals and sized to fit. Pick two clashing brand colors for the full effect."
   }, function (k, c, w, h) {
     var lb = plain(c.buttonLabel).toUpperCase(), bw = Math.max(240, k.width(lb, 28, { w: 800 }) + 120), i;
     k.g("Hard shadow", { slide: [0.1, 0.34, -22, -22] }, function () { k.box(22, 22, w - 22, h - 22, { f: k.pal.light ? "black" : "white", rr: 0 }); });

@@ -79,7 +79,7 @@ at retina size). Use `saas.jpg` as the cover; it shows the most.
 **Name:** MotionForge Pro: springs, curves and SaaS animation for After Effects
 
 **One-liner (Gumroad summary, social bios):**
-Spring physics, keyframe curves, layer tools and 149 SaaS animation presets,
+Spring physics, keyframe curves, layer tools and 300 SaaS animation presets,
 in one After Effects panel.
 
 **Description:**
@@ -94,8 +94,9 @@ in one After Effects panel.
 > - Layers: align, distribute, stagger, trim, null at center, bulk rename.
 >
 > **Pro adds**
-> - SaaS Kit: 149 animations for product and launch videos — browser frames,
->   dashboards, phone mockups, transitions — with one-click brand colors.
+> - SaaS Kit: 300 animations for product and launch videos — dashboards, app
+>   screens, charts, checkouts, AI chats, titles, backgrounds, sounds and
+>   transitions — built from real, editable layers in your brand colors.
 > - Composer: 54 in, effect and out animations you stack on any layer.
 > - Expressions: 14 tested expressions with linked sliders.
 > - Color Harmony: reads your comp's colors and fixes WCAG contrast.
@@ -107,6 +108,15 @@ in one After Effects panel.
 >
 > One payment, two computers, 14-day refund. Install: extract, double-click
 > the installer, restart After Effects.
+
+The full list of templates, with what each one is for, is in
+[`docs/TEMPLATES.md`](TEMPLATES.md). It is also in the zip, so buyers get it.
+
+**Other companies' names.** A few templates and themes carry product names
+that belong to others (for example "MacBook Pro Lid Reveal", "iPhone Pro 3D
+Showcase", "Loom Camera PiP Bubble" and themes such as "Stripe" or "Linear").
+Describing a style is common, but a neutral name ("Laptop Lid Reveal") is the
+safer choice in something you sell. Decide before the first sale.
 
 ## 4. Price
 
@@ -139,7 +149,7 @@ self-promotion rules first; post as a maker, answer every comment)
 >
 > Free, Windows and Mac, AE 2022+: <free link>
 >
-> There's a paid Pro with 149 SaaS/UI animation presets for product videos,
+> There's a paid Pro with 300 SaaS/UI animation presets for product videos,
 > but the free part is the whole spring/curve/layer toolkit, no time limit.
 > Feedback very welcome, especially bugs.
 
@@ -148,13 +158,13 @@ self-promotion rules first; post as a maker, answer every comment)
 > I built an After Effects panel that does spring physics properly.
 > Duration + bounce → live spring on any property. Free.
 > Also: curves, align/distribute, stagger, bulk rename.
-> Pro adds 149 SaaS animation presets for launch videos.
+> Pro adds 300 SaaS animation presets for launch videos.
 > <link> [video]
 
 **LinkedIn** (aim at people who make product videos)
 
 > If you make SaaS launch videos in After Effects, I made something for you.
-> MotionForge has 149 ready animations — browser frames, dashboards, phone
+> MotionForge has 300 ready animations — browser frames, dashboards, phone
 > mockups — that take your brand colors in one click, plus a free spring and
 > curve toolkit. <link>
 
