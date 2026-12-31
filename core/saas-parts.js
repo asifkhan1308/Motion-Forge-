@@ -325,7 +325,7 @@
     }
     if (!an) { return null; }
     for (name in an) {
-      if (!has(an, name) || an[name] == null) { continue; }
+      if (!has(an, name) || an[name] == null || (an[name] instanceof Array && !an[name].length)) { continue; }
       v = an[name]; a = v[0]; b = v[1]; d = v[2];
       if (name === "fade") { fadeIn(a, b); }
       else if (name === "out") { put("o", [[a, 100, SOFT], [b, 0]]); }
