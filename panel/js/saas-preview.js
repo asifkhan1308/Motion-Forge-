@@ -381,7 +381,13 @@
       master.gain.setValueAtTime(vol * 0.22, now);
       master.connect(audioCtx.destination);
 
-      if (kind === "whoosh") {
+      if (SFX_COMPUTED[kind]) {
+        var made = sfxSamples(kind, { pitchHz: pitch, volume: 1 }, audioCtx.sampleRate);
+        var madeBuf = audioCtx.createBuffer(1, made.length, audioCtx.sampleRate);
+        madeBuf.getChannelData(0).set(made);
+        var madeSrc = audioCtx.createBufferSource(); madeSrc.buffer = madeBuf;
+        madeSrc.connect(master); madeSrc.start(now);
+      } else if (kind === "whoosh") {
         var bufLen = Math.round(audioCtx.sampleRate * 0.34);
         var noiseBuf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
         var ch = noiseBuf.getChannelData(0);
@@ -475,14 +481,20 @@
   }
 
   /* Procedural 16-bit PCM WAV synthesizer so users can export real .wav SFX assets for After Effects. */
-  function buildSfxWavBlob(kind, opts) {
+  var SFX_SECONDS = { chord: 0.72, subdrop: 0.65, sparkle: 0.48, whoosh: 0.38, ding: 1.1, riser: 1.4, keys: 0.95, shutter: 0.3, swipe: 0.26, coin: 0.6 };
+  /* Sounds that are computed sample by sample, for playing as well as for the .wav file. */
+  var SFX_COMPUTED = { ding: 1, riser: 1, keys: 1, shutter: 1, swipe: 1, coin: 1 };
+
+  function sfxNoise(i) { var x = Math.sin(i * 12.9898) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; }
+
+  function sfxSamples(kind, opts, sr) {
     opts = opts || {};
-    var sr = 44100;
-    var dur = kind === "chord" ? 0.72 : (kind === "subdrop" ? 0.65 : (kind === "sparkle" ? 0.48 : (kind === "whoosh" ? 0.38 : 0.24)));
+    var dur = SFX_SECONDS[kind] || 0.24;
     var len = Math.round(sr * dur);
     var samples = new Float32Array(len);
     var pitch = Number(opts.pitchHz) || 0;
     var vol = clamp(Number(opts.volume != null ? opts.volume : 0.85) / (opts.volume > 1 ? 100 : 1), 0.1, 1);
+    var phase = 0, low = 0;
 
     for (var i = 0; i < len; i++) {
       var t = i / sr;
@@ -519,6 +531,32 @@
         var tSlot = Math.floor(t / 0.055);
         var lt = t - tSlot * 0.055;
         if (tSlot < 4) { s = Math.sin(2 * Math.PI * ((pitch || 1050) * (1 + tSlot * 0.08)) * lt) * Math.exp(-lt * 85) * 0.65; }
+      } else if (kind === "ding") {
+        [[0, 1], [0.14, 1.335]].forEach(function (nt) {
+          var d = t - nt[0];
+          if (d >= 0) { [[1, 0.34], [2.01, 0.14], [3.02, 0.06]].forEach(function (p) { s += Math.sin(2 * Math.PI * (pitch || 880) * nt[1] * p[0] * d) * Math.exp(-d * (4 + p[0] * 1.6)) * Math.min(1, d / 0.004) * p[1]; }); }
+        });
+        s *= Math.min(1, (1 - u) / 0.1);
+      } else if (kind === "riser") {
+        phase += 2 * Math.PI * (pitch || 220) * Math.pow(6, u) / sr;
+        low += (sfxNoise(i) - low) * (0.03 + 0.5 * u * u);
+        s = (Math.sin(phase) * 0.3 + Math.sin(phase * 1.5) * 0.14 + low * 0.55) * Math.pow(u, 1.5) * Math.min(1, (1 - u) / 0.015);
+      } else if (kind === "keys") {
+        [0, 0.09, 0.2, 0.28, 0.41, 0.5, 0.57, 0.7, 0.8].forEach(function (off, q) {
+          var d = t - off;
+          if (d >= 0 && d < 0.06) { s += (sfxNoise(i) * 0.4 + Math.sin(2 * Math.PI * (pitch || 1500) * (0.82 + ((q * 37) % 10) * 0.035) * d) * 0.35) * Math.exp(-d * 130) * (0.7 + ((q * 13) % 7) * 0.05); }
+        });
+      } else if (kind === "shutter") {
+        [[0, 1], [0.11, 0.75]].forEach(function (cl) {
+          var d = t - cl[0];
+          if (d >= 0) { s += (sfxNoise(i) * 0.6 + Math.sin(2 * Math.PI * (pitch || 900) * d) * 0.3) * Math.exp(-d * 60) * cl[1]; }
+        });
+      } else if (kind === "swipe") {
+        low += (sfxNoise(i) - low) * clamp((pitch || 900) * (1 + 2.5 * u) / 9000, 0.02, 0.9);
+        s = low * 1.3 * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.6)), 2);
+      } else if (kind === "coin") {
+        phase += 2 * Math.PI * (pitch || 990) * (t < 0.08 ? 1 : 1.335) / sr;
+        s = (Math.sin(phase) + Math.sin(phase * 3) * 0.28) * 0.42 * (t < 0.08 ? 1 : Math.exp(-(t - 0.08) * 7)) * Math.min(1, t / 0.003) * Math.min(1, (1 - u) / 0.08);
       } else if (kind === "pop") {
         var fPop = (pitch || 380) * (1 + Math.min(1, t / 0.08) * 0.9);
         s = Math.sin(2 * Math.PI * fPop * t) * Math.exp(-t * 28) * 0.8;
@@ -528,6 +566,11 @@
       }
       samples[i] = clamp(s * vol, -0.98, 0.98);
     }
+    return samples;
+  }
+
+  function buildSfxWavBlob(kind, opts) {
+    var sr = 44100, samples = sfxSamples(kind, opts, sr), len = samples.length, i;
 
     var buf = new ArrayBuffer(44 + len * 2);
     var dv = new DataView(buf);
@@ -556,6 +599,7 @@
     renderMixedMedia: renderMixedMedia,
     renderStage: renderStage,
     playSfx: playSfx,
+    sfxSamples: sfxSamples,
     buildSfxWavBlob: buildSfxWavBlob
   };
 })(window.MF);

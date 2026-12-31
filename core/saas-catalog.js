@@ -27,6 +27,7 @@
     { id: "mobile-app",   label: "Mobile App Screens", shortLabel: "Mobile App" },
     { id: "social-titles",label: "Social & Video Titles", shortLabel: "Social & Titles" },
     { id: "commerce",     label: "Shopping & Payments", shortLabel: "Commerce" },
+    { id: "layer-moves",  label: "Moves for Your Own Layers", shortLabel: "Layer Moves" },
     { id: "mixed-media",  label: "Mixed-Media Promo Reel", shortLabel: "Mixed-Media" }
   ];
 
@@ -39,7 +40,7 @@
     if (id.indexOf("click") >= 0 && category === "sound-sfx") { return { path: "sfx/micro-click.wav", kind: "click" }; }
     if (id.indexOf("chime") >= 0 || category === "ai-workflows" || id.indexOf("typewriter") >= 0) { return { path: "sfx/typing-sparkle.wav", kind: "sparkle" }; }
     if (id.indexOf("tick") >= 0 || category === "data-charts") { return { path: "sfx/tick-metric.wav", kind: "tick" }; }
-    if (type === "transition" || category === "camera-focus" || category === "transitions") { return { path: "sfx/whoosh-soft.wav", kind: "whoosh" }; }
+    if (type === "transition" || category === "camera-focus" || category === "layer-moves" || category === "transitions") { return { path: "sfx/whoosh-soft.wav", kind: "whoosh" }; }
     if (category === "cursor-micro") { return { path: "sfx/ui-click.wav", kind: "click" }; }
     return { path: "sfx/pop-chime.wav", kind: "pop" };
   }
@@ -1409,10 +1410,12 @@
       return { key: c[0], label: c[1], type: "text", default: c[2] };
     });
     var type = d.type || "component", ease = d.ease || "out", tracks = d.tracks || MOVES[d.move || "pop"];
-    return tpl(d.id, d.name, d.cat, type, d.style || "SaaS", !!d.pop, d.dur || 2, CURVES[ease], PROFILES[ease], d.over == null ? (ease === "bounce" ? 4 : 2) : d.over,
+    var out = tpl(d.id, d.name, d.cat, type, d.style || "SaaS", !!d.pop, d.dur || 2, CURVES[ease], PROFILES[ease], d.over == null ? (ease === "bounce" ? 4 : 2) : d.over,
       d.tags, d.desc, d.id, controls,
-      { aeLayerKind: type === "modifier" ? "modifier" : "shape-window", dimensions: [960, 600], threeD: !!(tracks.rotateX || tracks.rotateY), tracks: tracks },
+      { aeLayerKind: type === "modifier" ? "modifier" : (d.cat === "sound-sfx" ? "sfx-cue" : "shape-window"), dimensions: [960, 600], threeD: !!(tracks.rotateX || tracks.rotateY), tracks: tracks },
       { loopDefault: !!d.loop });
+    if (d.sfx) { out.sfxPath = d.sfx.path; out.sfxKind = d.sfx.kind; }
+    return out;
   }
 
   return {

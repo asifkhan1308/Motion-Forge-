@@ -498,7 +498,7 @@
     var rxTo = tr.rotateX ? resolveExprValue(tr.rotateX.to, settings) : 0;
     var ryFrom = tr.rotateY ? resolveExprValue(tr.rotateY.from, settings) : Number(settings.tiltY) || 0;
     var ryTo = tr.rotateY ? resolveExprValue(tr.rotateY.to, settings) : 0;
-    var rzFrom = Number(settings.rotateZ) || 0;
+    var rzFrom = (tr.rotateZ ? resolveExprValue(tr.rotateZ.from, settings) : 0) + (Number(settings.rotateZ) || 0);
     if (Math.abs(rxFrom - rxTo) > 0.01) { add("rotateX", rxFrom * intensity, rxTo); }
     if (Math.abs(ryFrom - ryTo) > 0.01) { add("rotateY", ryFrom * intensity, ryTo); }
     if (Math.abs(rzFrom) > 0.01) { add("rotateZ", rzFrom * intensity, 0); }

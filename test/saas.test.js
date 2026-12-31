@@ -6,10 +6,10 @@ const saas = require("../core/saas.js");
 const aeExport = require("../core/ae-export.js");
 const presets = require("../core/presets.js");
 
-test("SaaS Kit catalog ships its declarative templates across 16 categories with manifest metadata", () => {
+test("SaaS Kit catalog ships its declarative templates across 17 categories with manifest metadata", () => {
   const total = saas.PRESETS.length;
-  assert.equal(saas.CATEGORIES.length, 16);
-  assert.ok(total >= 182, `expected >= 182 presets, got ${total}`);
+  assert.equal(saas.CATEGORIES.length, 17);
+  assert.equal(total, 300);
   assert.equal(saas.THEME_MODES.length, 4);
   assert.ok(saas.BRAND_THEMES.some((b) => b.id === "crystal-alpha" && b.transparent === true), "expected crystal-alpha transparent brand kit");
   assert.ok(saas.BRAND_THEMES.some((b) => b.id === "webwrapped-pop" && b.primaryColor === "#7A2BFF"), "expected webwrapped-pop brand kit");
@@ -99,7 +99,7 @@ test("filtering supports popular tab, search query, categories, type filter, sor
   assert.ok(kpi.some((p) => p.id === "data-kpi-counter"));
 
   const aiList = saas.filterPresets(saas.PRESETS, { category: "ai-workflows" });
-  assert.equal(aiList.length, 11);
+  assert.equal(aiList.length, 19);
 
   const mods = saas.filterPresets(saas.PRESETS, { type: "modifier" });
   assert.ok(mods.length >= 9 && mods.every((p) => p.type === "modifier"));
