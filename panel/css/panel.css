@@ -2090,8 +2090,7 @@ main.view-expressions {
 .harm-strip-seg:hover { opacity: 0.85; }
 .harm-card-foot {
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 8px;
   margin-top: auto;
 }

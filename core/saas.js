@@ -24,6 +24,21 @@
   var CATEGORIES = catalog ? catalog.CATEGORIES : [];
   var PRESETS = (catalog ? catalog.PRESETS : []).concat(catalog && partsMod ? partsMod.added.map(catalog.fromDef) : []);
 
+  /* The panel opens on these: a hand-picked mix from every category, in this order. */
+  var HIGHLIGHTS = [
+    "ui-browser-pop", "data-chart-draw", "app-banking-home", "cta-pricing-tiers", "type-word-mask", "ai-chat-thread", "shop-payment-success", "social-lower-third-card",
+    "ui-mobile-desktop", "micro-button-press", "data-kpi-counter", "collab-multi-cursors", "cta-launch-card", "app-chat", "bg-mesh-aura", "tr-liquid-morph",
+    "ui-dashboard-home", "ai-prompt-submit", "social-subscribe-button", "data-donut-chart", "code-syntax-type", "type-gradient-shimmer", "shop-checkout-form", "cam-spotlight-box",
+    "ui-theme-wipe", "app-map-delivery", "collab-kanban-move", "micro-command-palette", "cta-testimonial-card", "data-before-after", "tr-grid-mosaic", "ai-node-workflow",
+    "app-push-notification", "type-kinetic-stomp", "code-cicd-pipeline", "social-post-card", "data-csv-bar-race", "shop-credit-card", "bg-aurora-ribbon", "cta-countdown-offer",
+    "ui-macbook-open", "micro-toggle-flip", "code-edge-map", "collab-poll-vote", "ai-image-generate", "type-marker-highlight", "tr-iris-spotlight", "cta-end-lockup",
+    "move-pop-in", "move-rise-up", "move-flip-in", "cam-auto-zoom", "sfx-notify-ding", "sfx-glass-whoosh", "mm-01-fluted-hook", "mm-13-end-card"
+  ];
+  PRESETS.forEach(function (p) {
+    p.rank = HIGHLIGHTS.indexOf(p.id);
+    p.popular = p.rank >= 0;
+  });
+
   /* What a template contains also decides its size, its natural length and its written details. */
   PRESETS.forEach(function (p) {
     var d = partsMod ? partsMod.get(p.id) : null;
@@ -937,7 +952,7 @@
 
     if (cat !== "recent") {
       if (sortBy === "popular") {
-        list.sort(function (a, b) { return (b.popular ? 1 : 0) - (a.popular ? 1 : 0); });
+        list.sort(function (a, b) { return (a.popular ? a.rank || 0 : 999) - (b.popular ? b.rank || 0 : 999); });
       } else if (sortBy === "name") {
         list.sort(function (a, b) { return a.name.localeCompare(b.name); });
       } else if (sortBy === "duration") {

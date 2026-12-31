@@ -170,7 +170,7 @@
   }, {
     w: 820, h: 516, card: { f: "primary", flat: 1, r: 30 }, enter: 0.34,
     best: "Fintech launches, wallets and anything about paying.",
-    tip: "The card takes your brand's primary color. Tilt X and Y in the Style tab change the angle it comes in from."
+    tip: "The card takes your brand's primary color. Pitch (X) and Yaw (Y) in the Style tab change the angle it comes in from."
   }, function (k, c, w, h) {
     var m = 54, d = String(c.lastDigits || "").replace(/\D/g, "").slice(-4) || "4242", cr = k.cr;
     k.layer("Pattern", { clip: [[0, 0, 0, w, h]], cr: cr });

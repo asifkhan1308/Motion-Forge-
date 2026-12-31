@@ -2759,7 +2759,7 @@ A bank card swings into view, its number appears group by group and a band of li
 - **Use it for:** Fintech launches, wallets and anything about paying.
 - **Inside:** Pattern, Edge, Bank, Chip, Contactless, Mark, 4 × Digits, Holder, Expires, Light
 - **Controls:** Bank · Name on Card · Last Digits · Expires · Card Type
-- **Tip:** The card takes your brand's primary color. Tilt X and Y in the Style tab change the angle it comes in from.
+- **Tip:** The card takes your brand's primary color. Pitch (X) and Yaw (Y) in the Style tab change the angle it comes in from.
 - **Facts:** 2.4 s · 10 editable text layers
 
 ### Coupon Code Applied

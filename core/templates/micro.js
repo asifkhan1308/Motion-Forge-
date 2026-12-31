@@ -17,7 +17,7 @@
     var x = w * 0.62, y = h * 0.36, arc = Number(c.arcHeight) || 0, dip = Math.round((Number(c.clickDip) || 0.86) * 100), ring = (Number(c.rippleSize) || 32) * 1.7;
     k.g("Second ripple", { op: [[0.64, 0, E.EVEN], [0.66, 55, E.SOFT], [0.96, 0]], scale: [[0.64, 15, E.OUT], [0.96, 100]] }, function () { k.dot(x, y, ring * 1.55, { s: "primary", sw: 3 }); });
     k.g("Press glow", { op: [[0.58, 0, E.EVEN], [0.61, 60, E.SOFT], [0.88, 0]], scale: [[0.58, 20, E.OUT], [0.88, 100]] }, function () { k.dot(x, y, ring * 0.8, { f: "primary/55" }); });
-    k.cursor([[0.06, 60, h - 40, E.IN], [0.3, (60 + x) / 2, (h - 40 + y) / 2 + arc * 2.4, E.OUT], [0.56, x, y]], { click: 0.6, ring: ring, dip: dip, style: c.cursorStyle === "mac-arrow" ? "" : c.cursorStyle, size: 1.5 });
+    k.cursor([[0.06, 60, h - 40, E.IN], [0.3, (60 + x) / 2, (h - 40 + y) / 2 + arc * 2.4, E.OUT], [0.56, x, y]], { click: 0.6, ring: ring, dip: dip, style: c.cursorStyle === "mac-arrow" ? "" : c.cursorStyle, size: 2.6 });
   });
 
   D("micro-toggle-flip", {

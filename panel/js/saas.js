@@ -470,7 +470,7 @@
       "aria-label": "Sort templates",
       onchange: function () { state.sortBy = sortSel.value; renderListOrGrid(); }
     }, [
-      el("option", { value: "popular", text: "Sort: Popular" }),
+      el("option", { value: "popular", text: "Sort: Highlights" }),
       el("option", { value: "name", text: "Sort: Name A–Z" }),
       el("option", { value: "duration", text: "Sort: Duration" }),
       el("option", { value: "category", text: "Sort: Category" })
@@ -585,7 +585,7 @@
       brandBar.appendChild(el("div", { class: "saas-brand-custom" }, [cPick, cPick2, modeSel, bHarmony, bSyncAll]));
     }
 
-    /* Categories: Popular, All, Favorites, Recent, then the library's own. */
+    /* Categories: Highlights, All, Favorites, Recent, then the library's own. */
     var catRail = el("div", { class: "saas-cats", role: "tablist", "aria-label": "SaaS template categories" });
     var resultMeta = el("div", { class: "saas-result-meta" });
     function renderCategories() {
@@ -594,7 +594,7 @@
       var popCount = all.filter(function (p) { return !!p.popular; }).length;
       var favCount = Object.keys(favorites).filter(function (k) { return !!favorites[k]; }).length;
       var items = [
-        { id: "popular", label: "Popular", count: popCount },
+        { id: "popular", label: "Highlights", count: popCount },
         { id: "all", label: "All Templates", count: all.length },
         { id: "favorites", label: "Favorites", count: favCount },
         { id: "recent", label: "Recent", count: recents.length }
@@ -805,7 +805,7 @@
               el("div", { class: "saas-card-title", text: preset.name }),
               el("div", { class: "saas-card-desc", title: preset.bestFor || preset.description || "", text: preset.bestFor || preset.description || "" }),
               el("div", { class: "saas-card-head" }, [
-                el("div", { class: "saas-card-meta", text: (preset.type === "component" ? catText : typeText) + " · " + preset.defaultDuration + " s" }),
+                el("div", { class: "saas-card-meta", text: (preset.sfxKind && preset.category === "sound-sfx" ? "" : (preset.type === "component" ? catText : typeText) + " · ") + preset.defaultDuration + " s" }),
                 el("div", { class: "saas-card-btns" }, [bPlaySfx, bWavOne, bAdd])
               ])
             ])

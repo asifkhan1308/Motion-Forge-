@@ -32,7 +32,8 @@ test("SaaS Kit catalog ships its declarative templates across 17 categories with
     assert.ok(Array.isArray(p.aspectRatios) && p.aspectRatios.includes("16:9") && p.aspectRatios.includes("9:16"), `aspectRatios on ${p.id}`);
     if (p.popular) { popularCount++; }
   }
-  assert.ok(popularCount >= 40, `expected >= 40 popular templates, got ${popularCount}`);
+  assert.equal(popularCount, 56, "every highlighted id is a real template");
+  saas.CATEGORIES.forEach((c) => assert.ok(saas.PRESETS.some((p) => p.popular && p.category === c.id), c.id + " has a highlight"));
 
   const transitionsList = saas.filterPresets(saas.PRESETS, { category: "transitions" });
   assert.ok(transitionsList.length >= 10);
@@ -94,6 +95,7 @@ test("SaaS schema validator rejects malformed custom JSON presets", () => {
 test("filtering supports popular tab, search query, categories, type filter, sorting, favorites and recent ordering", () => {
   const pop = saas.filterPresets(saas.PRESETS, { category: "popular" });
   assert.ok(pop.length >= 35 && pop.every((p) => p.popular));
+  assert.deepEqual(pop.slice(0, 3).map((p) => p.id), ["ui-browser-pop", "data-chart-draw", "app-banking-home"], "highlights keep their hand-picked order");
 
   const kpi = saas.filterPresets(saas.PRESETS, { query: "kpi" });
   assert.ok(kpi.some((p) => p.id === "data-kpi-counter"));

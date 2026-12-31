@@ -38,7 +38,7 @@ test("every template has its details written, and they name its real controls", 
       if (text.length < min || !/[.!?]$/.test(text)) { wrong.push(p.id + " " + what + ": " + JSON.stringify(text)); }
       if (/B\u00E9zier|sourceRect|Expression-driven|undefined|\bNaN\b/i.test(text)) { wrong.push(p.id + " " + what + " is not plain language"); }
     });
-    known.forEach((label) => { if (d.tip.includes(label) && !overlaps(label) && !(label === "Tilt X" && /Style tab/.test(d.tip))) { wrong.push(p.id + " tip names " + label + ", which it does not have"); } });
+    known.forEach((label) => { if (d.tip.replace(/[^.]* in the Style tab/, "").includes(label) && !overlaps(label)) { wrong.push(p.id + " tip names " + label + ", which it does not have"); } });
     if (d.tip.includes("chart data box") && !d.data) { wrong.push(p.id + " tip promises a data box"); }
     if (p.type !== "modifier" ? !d.inside.length || !d.layers : !d.animates.length) { wrong.push(p.id + " does not say what is inside"); }
     if (!(d.seconds > 0)) { wrong.push(p.id + " has no length"); }
