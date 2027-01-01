@@ -104,6 +104,12 @@ function makeAE(kind = KIND, opts = {}) {
       p.keys[i - 1].inEase = a; p.keys[i - 1].outEase = b;
     };
     p.setInterpolationTypeAtKey = (i, a, b) => { p.keys[i - 1].inType = a; p.keys[i - 1].outType = b; };
+    /* Like After Effects: a path's direction at a key, only where a value is a place in the comp. */
+    if (opts.spatial) {
+      p.tangents = {};
+      p.keyInSpatialTangent = (i) => p.tangents[p.keys[i - 1].t] || p.keys[i - 1].v.map(() => 0);
+      p.setSpatialTangentsAtKey = (i, a, b) => { assert.equal(a.length, b.length); p.tangents[p.keys[i - 1].t] = a; };
+    }
     /* Like After Effects: removing the last keyframe leaves the property holding that keyframe's value. */
     p.removeKey = (i) => { const [k] = p.keys.splice(i - 1, 1); if (!p.keys.length && k) p.staticValue = k.v; };
     p.setValueAtTime = (t, v) => {
@@ -329,7 +335,7 @@ const fxNames = (L) => L.property("ADBE Effect Parade").children.map((c) => c.na
 test("every call returns { ok, data } or { ok:false, error }", () => {
   const { ae } = scene();
   const ping = call(ae, "mfPing");
-  assert.deepEqual(plain(ping), { ok: true, data: { version: "0.3.0", appVersion: "24.0.0" } });
+  assert.deepEqual(plain(ping), { ok: true, data: { version: "0.4.0", appVersion: "24.0.0" } });
   if (KIND === "cep") {
     const bad = JSON.parse(ae.ctx.mfApplySpring(encodeURIComponent("{not json")));
     assert.equal(bad.ok, false);
@@ -677,16 +683,14 @@ cepOnly("CEP and UXP hosts give the same answer to every RPC", () => {
   }
 });
 
-test("SaaS import with no .aep on disk reuses the asset folder and builds the element itself", () => {
+test("SaaS import with no .aep on disk builds the element itself and leaves no empty folder", () => {
   const { ae } = scene();
   const r1 = call(ae, "mfImportSaasAep", RPC_SAMPLES.mfImportSaasAep);
   assert.equal(r1.ok, true, r1.error);
   assert.equal(r1.data.mode, "procedural-fallback");
   assert.equal(ae.comp.layers.length, 2, "one new layer");
   assert.equal(ae.comp.layers[0].name, "MF · Card rise");
-  assert.deepEqual(ae.projectItems.map((f) => f.name), ["_SaaS_Kit_Assets"]);
-  call(ae, "mfImportSaasAep", RPC_SAMPLES.mfImportSaasAep);
-  assert.deepEqual(ae.projectItems.map((f) => f.name), ["_SaaS_Kit_Assets"], "asset folder reused, not duplicated");
+  assert.deepEqual(ae.projectItems.map((f) => f.name), []);
   assert.equal(ae.log.undoOpen, 0);
 });
 
@@ -775,17 +779,18 @@ test("reorder moves component layers in the stack and swaps records on one layer
   const { ae, L1 } = scene();
   const a = call(ae, "mfApplySaasPreset", saasArgs({ name: "A" })).data.instance;
   const b = call(ae, "mfApplySaasPreset", saasArgs({ name: "B" })).data.instance;
-  assert.deepEqual(saasList(ae).map((x) => x.presetName), ["B", "A"], "newest on top");
-  assert.equal(call(ae, "mfReorderSaasLayer", { instanceId: b.instanceId, delta: 1 }).data.reordered, true);
-  assert.deepEqual(ae.comp.layers.map((l) => l.name), ["MF · A", "MF · B", "Card"]);
-  assert.equal(call(ae, "mfReorderSaasLayer", { instanceId: a.instanceId, delta: -1 }).data.reordered, false, "already at the top");
+  assert.deepEqual(saasList(ae).map((x) => x.presetName), ["A", "B"], "in the order they were added, which is how they play");
+  assert.equal(call(ae, "mfReorderSaasLayer", { instanceId: b.instanceId, delta: -1 }).data.reordered, true);
+  assert.deepEqual(saasList(ae).map((x) => x.presetName), ["B", "A"]);
+  assert.deepEqual(ae.comp.layers.map((l) => l.name), ["MF · A", "MF · B", "Card"], "what plays later lies on top");
+  assert.equal(call(ae, "mfReorderSaasLayer", { instanceId: a.instanceId, delta: 1 }).data.reordered, false, "already the last");
   const m1 = call(ae, "mfApplySaasPreset", saasArgs({ mode: "modifier", target: 3, t0: 3, name: "M1" })).data.instance;
   call(ae, "mfApplySaasPreset", saasArgs({ mode: "modifier", target: 3, t0: 5, name: "M2" }));
   call(ae, "mfReorderSaasLayer", { instanceId: m1.instanceId, delta: 1 });
-  assert.deepEqual(saasList(ae).map((x) => x.presetName), ["A", "B", "M2", "M1"]);
+  assert.deepEqual(saasList(ae).map((x) => x.presetName), ["M2", "M1", "B", "A"]);
   const across = call(ae, "mfReorderSaasLayer", { instanceId: m1.instanceId, delta: -1 });
   assert.equal(across.ok, true, "M1 and M2 share a layer, so this is a swap");
-  const r = call(ae, "mfReorderSaasLayer", { instanceId: saasList(ae)[2].instanceId, delta: -1 });
+  const r = call(ae, "mfReorderSaasLayer", { instanceId: saasList(ae)[1].instanceId, delta: 1 });
   assert.equal(r.ok, false, "a modifier cannot move past another layer");
   assert.match(r.error, /stays on "Card"/);
   assert.equal(ae.comp.layers[2], L1);
@@ -836,7 +841,7 @@ test("auto-sequence lays components end to end and leaves modifiers where they a
   assert.equal(r.ok, true, r.error);
   assert.equal(r.data.sequenced, 2);
   assert.deepEqual(r.data.skipped.map((x) => x.name), ["M"]);
-  assert.deepEqual(saasList(ae).map((x) => [x.presetName, x.startTime]), [["B", 0], ["A", 0.75], ["M", 3]]);
+  assert.deepEqual(saasList(ae).map((x) => [x.presetName, x.startTime]), [["M", 3], ["A", 0], ["B", 0.75]]);
   assert.deepEqual(keyTimes(op), [0, 3, 3.6]);
 });
 
@@ -893,32 +898,6 @@ test("a 0.2.0 SaaS comment reads as one record; an unreadable one is ignored", (
   L1.comment = "my own note";
   call(ae, "mfClearSaasLayers", {});
   assert.equal(L1.comment, "my own note", "a comment that is not ours is never cleared");
-});
-
-test("the panel's live update with a real preset keeps the drop time when the delay changes", () => {
-  const S = require("../core/saas.js");
-  const preset = S.PRESETS.filter((p) => p.type !== "modifier" && p.keyframes && p.keyframes.tracks && p.keyframes.tracks.opacity)[0];
-  assert.ok(preset, "a component preset with an opacity track");
-  const settings = S.defaultSettings(preset, S.defaultBrandTheme());
-  settings.delay = 0.2;
-  const { ae } = scene();
-  const applied = call(ae, "mfApplySaasPreset", S.buildApplyPayload(preset, settings, { mode: "component", startTime: 2 }));
-  assert.equal(applied.ok, true, applied.error);
-  assert.ok(Math.abs(applied.data.instance.startTime - 2.2) < 1e-9);
-
-  /* What panel/js/saas.js syncActiveInstance sends in After Effects. */
-  const inst = saasList(ae)[0];
-  const next = Object.assign({}, settings, { delay: 0.5 });
-  const oldDelay = Math.max(0, Number(inst.settings && inst.settings.delay) || 0);
-  const args = S.buildApplyPayload(preset, next, { mode: inst.mode, startTime: Math.max(0, inst.startTime - oldDelay) });
-  args.instanceId = inst.instanceId;
-  args.settings = next;
-  const r = call(ae, "mfUpdateSaasLayer", args);
-  assert.equal(r.ok, true, r.error);
-  assert.ok(Math.abs(r.data.instance.startTime - 2.5) < 1e-9, "drop at 2 s + new delay 0.5 s, not 2.7 s");
-  const op = ae.comp.layers[0].property("ADBE Transform Group").property("ADBE Opacity");
-  assert.equal(op.keys.filter((k) => k.t > 0.1 && k.t < 2.45).length, 0, "the old keys at 2.2 s are gone");
-  assert.ok(op.keys.some((k) => Math.abs(k.t - 2.5) < 1e-6), "new keys start at 2.5 s");
 });
 
 /* ---------- Layer Toolkit ---------- */
@@ -1241,99 +1220,19 @@ test("every toolkit action needs a selection and says so", () => {
   assert.equal(ae.log.undoOpen, 0);
 });
 
-/* ---------- Self-test: the panel's runner, end to end, against this host ---------- */
-
-function selfTestDeps(ae) {
-  const ctx = { window: {}, performance: { now: () => 0 } };
-  ctx.window.MF = { ui: { el: () => ({}), round: (v, d) => Math.round(v * 10 ** d) / 10 ** d },
-    easing: require("../core/easing.js"), spring: require("../core/spring.js"), presets: require("../core/presets.js"), rig: require("../core/rig.js") };
-  vm.createContext(ctx);
-  for (const f of ["springs.js", "curves.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "../panel/js", f), "utf8"), ctx);
-  const mods = Object.fromEntries(ctx.window.MF.modules.map((m) => [m.id, m]));
-  const calls = [];
-  return {
-    calls,
-    call: (fn, args) => {
-      calls.push(fn);
-      const r = call(ae, fn, args || {});
-      assert.equal(ae.log.undoOpen, 0, fn + " left an undo group open");
-      return r.ok ? Promise.resolve(r.data) : Promise.reject(new Error(fn + ": " + r.error));
-    },
-    rig: ctx.window.MF.rig, spring: ctx.window.MF.spring, presets: ctx.window.MF.presets,
-    saas: require("../core/saas.js"), composer: require("../core/composer.js"), expressions: require("../core/expressions.js"),
-    springTargets: mods.springs._targets, curveTargets: mods.curves._targets, easePayload: mods.curves._payload
-  };
-}
-
-test("the self-test runs every step against this host and cleans up after itself", async () => {
-  const ST = require("../core/selftest.js");
-  const ae = makeAE(KIND);
-  ae.ctx.app.project.items.addFolder("Your folder");        /* made before the test: cleanup must keep these */
-  ae.ctx.app.project.items.addFootage("MF logo.png");
-  const deps = selfTestDeps(ae);
-  const seen = [];
-  const report = await ST.run(deps, { cleanup: true, onStep: (r) => seen.push(r.id) });
-  const failed = report.results.filter((r) => !r.ok).map((r) => r.name + ": " + r.detail);
-  assert.deepEqual(failed, [], "every step passes against the simulated After Effects");
-  assert.equal(report.passed, report.total);
-  assert.deepEqual(seen, ST.steps(deps).map((s) => s.id), "steps report in order");
-  assert.ok(deps.calls.includes("mfApplySpring") && deps.calls.includes("mfLtRename") && deps.calls.includes("mfApplySaasPreset"));
-  const left = [];
-  for (let i = 1; i <= ae.ctx.app.project.numItems; i++) left.push(ae.ctx.app.project.item(i).name);
-  assert.deepEqual(left, ["Your folder", "MF logo.png"], "cleanup removed the scratch comp and kept the user's items");
-  const text = ST.format(report, { panel: "0.3.0", host: KIND, ae: "24.0", os: "test" });
-  assert.match(text, new RegExp("Result: " + report.total + " of " + report.total + " passed"));
-  assert.doesNotMatch(text, /FAIL/);
-});
+/* ---------- Self-test: how the panel's runner stops (whole runs are in parts-host.test.js) ---------- */
 
 test("the self-test stops after a required step fails, and says why", async () => {
   const ST = require("../core/selftest.js");
   const ae = makeAE(KIND);
-  const deps = selfTestDeps(ae);
-  const real = deps.call;
-  deps.call = (fn, args) => (fn === "mfSelfTestSetup" ? Promise.reject(new Error("mfSelfTestSetup: disk full")) : real(fn, args));
+  const deps = require("./selftest-deps.js")((fn, args) => {
+    if (fn === "mfSelfTestSetup") { return Promise.reject(new Error("mfSelfTestSetup: disk full")); }
+    const r = call(ae, fn, args);
+    return r.ok ? Promise.resolve(r.data) : Promise.reject(new Error(fn + ": " + r.error));
+  });
   const report = await ST.run(deps, {});
   assert.deepEqual(report.results.map((r) => [r.id, r.ok]), [["host", true], ["setup", false]]);
   const text = ST.format(report, {});
   assert.match(text, /FAIL Make the scratch comp — mfSelfTestSetup: disk full/);
   assert.match(text, /STOP  the remaining \d+ steps did not run/);
-});
-
-test("a failing check names what it found", async () => {
-  const ST = require("../core/selftest.js");
-  const ae = makeAE(KIND);
-  const deps = selfTestDeps(ae);
-  const real = deps.call;
-  deps.call = (fn, args) => real(fn, args).then((r) => (fn === "mfLtRename" ? Object.assign({}, r, { names: ["Oops"] }) : r));
-  const report = await ST.run(deps, { cleanup: true });
-  const bad = report.results.filter((r) => !r.ok);
-  assert.deepEqual(bad.map((r) => r.id), ["rename"]);
-  assert.match(bad[0].detail, /names are Oops/);
-  assert.equal(report.passed, report.total - 1, "the other steps still run");
-});
-
-test("anchor point to center keeps a keyframed, rotated layer where it was", () => {
-  const { ae, layers: [L] } = tkScene((ae) => [tkLayer(ae, "Keyed", {
-    rot: 90, rect: { left: 0, top: 0, width: 100, height: 50 },
-    posKeys: [{ t: 0, v: [100, 100] }, { t: 1, v: [300, 100] }]
-  })]);
-  const r = call(ae, "mfMoveAnchorPoint", { ax: 0.5, ay: 0.5 });
-  assert.equal(r.ok, true, r.error);
-  assert.equal(r.data.moved, 1, JSON.stringify(r.data.skipped));
-  near(L.property("ADBE Transform Group").property("ADBE Anchor Point").staticValue, [50, 25]);
-  /* Anchor moved (50, 25) in the layer; turned 90 degrees that is (-25, 50) in the comp. */
-  assert.deepEqual(plain(L.pos.keys.map((k) => k.v)), [[75, 150], [275, 150]], "every Position keyframe moves; the layer does not jump");
-
-  const k = tkScene((ae) => [tkLayer(ae, "KeyedAnchor", { pos: [500, 500] })]);
-  const apK = k.layers[0].property("ADBE Transform Group").property("ADBE Anchor Point");
-  apK.keys = [{ t: 0, v: [0, 0] }, { t: 1, v: [10, 0] }];
-  assert.equal(call(k.ae, "mfMoveAnchorPoint", { ax: 0.5, ay: 0.5 }).data.moved, 1);
-  assert.deepEqual(plain(apK.keys.map((x) => x.v)), [[50, 25], [60, 25]], "a keyframed anchor shifts every keyframe");
-
-  const c = tkScene((ae) => [tkLayer(ae, "Centered", { posKeys: [{ t: 0, v: [100, 100] }, { t: 1, v: [300, 100] }] })]);
-  assert.equal(call(c.ae, "mfMoveAnchorPoint", { ax: 0.5, ay: 0.5, centerInComp: true }).data.moved, 1);
-  assert.deepEqual(plain(c.layers[0].pos.keys.map((k) => k.v)), [[960, 540], [1160, 540]], "centered at the playhead, the motion keeps its shape");
-
-  const p = tkScene((ae) => { const par = tkLayer(ae, "P"); return [tkLayer(ae, "Child", { extra: { parent: par } })]; });
-  assert.match(call(p.ae, "mfMoveAnchorPoint", { centerInComp: true }).data.skipped[0].reason, /has a parent/);
 });

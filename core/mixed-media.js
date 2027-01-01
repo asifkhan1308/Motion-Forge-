@@ -4,9 +4,8 @@
  * Encodes the 13-beat 60fps/12fps dual-framerate mixed-media SaaS promo film
  * ("WebWrapped — Your internet has a plot."), its color-blocked brand palette,
  * alternating optical/kinetic transition grammar, condensed video-gen prompts
- * (Higgsfield / Runway / Kling), and a strict-ES3 After Effects Master Comp
- * (.jsx -> .aep) generator complete with top Optical Texture Stack adjustment
- * layers and targeted posterizeTime(12) expressions.
+ * (Higgsfield / Runway / Kling), and the whole reel as an After Effects
+ * project built from the 13 "mixed-media" templates of the SaaS Kit.
  *
  * Pure JavaScript (UMD): works in CEP, UXP, browsers, and Node tests.
  */
@@ -127,7 +126,7 @@
       sfxKind: "tick",
       voiceover: "Your browsing history, turned into a 12-slide documentary about your life choices.",
       headline: "4,812 VISITS",
-      subcopy: "KODAK 400TX · SLIDE 02 / 12",
+      subcopy: "FILM 400 · SLIDE 02 / 12",
       videoGenPrompt: "High-velocity 60fps whip-pan across a horizontal 12-slide reel framed as perforated Kodak/Fuji 35mm film contact sheets with glowing sprocket holes and amber frame numbers. Camera brakes with reverse optics bulge onto Slide 02 displaying bold odometer count-up '4,812 VISITS' on deep ink (#0b0b0f) with acid lime accents."
     },
     {
@@ -246,9 +245,9 @@
       dualFps: true,
       sfxKind: "click",
       voiceover: "And before you panic, it all runs on your device. No servers, no full web addresses, no search terms. Health sites? Hidden automatically.",
-      headline: "google.com",
+      headline: "example.com",
       subcopy: "0 SERVERS · NO FULL URLS · NO SEARCH TERMS",
-      videoGenPrompt: "High-contrast bright yellow (#ffe01a) frame. A full browser URL pill slides through a crisp matte ink slicer blade trimming cleanly down to 'google.com'. Three bold rubber-stamp badges drop in at 12fps ('0 SERVERS', 'NO FULL URLS', 'NO SEARCH TERMS'). A 'HEALTH' card glides behind a heavy frosted glass refraction block and flips to 'PRIVATE'."
+      videoGenPrompt: "High-contrast bright yellow (#ffe01a) frame. A full browser URL pill slides through a crisp matte ink slicer blade trimming cleanly down to 'example.com'. Three bold rubber-stamp badges drop in at 12fps ('0 SERVERS', 'NO FULL URLS', 'NO SEARCH TERMS'). A 'HEALTH' card glides behind a heavy frosted glass refraction block and flips to 'PRIVATE'."
     },
     {
       num: "11",
@@ -349,200 +348,56 @@
     ];
   }
 
-  function rgbLit(hex) {
-    var c = hexToAeRgb(hex);
-    return "[" + c[0] + ", " + c[1] + ", " + c[2] + "]";
-  }
-
-  function esc(str) {
-    return '"' + String(str || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r/g, "\\r").replace(/\n/g, "\\n") + '"';
+  /* The SaaS Kit, once the whole panel is loaded. */
+  function kitModule(name, file) {
+    return typeof window !== "undefined" && window.document ? window.MF[name] : require(file);
   }
 
   /*
-   * Generates a complete, strict-ES3 After Effects Master Comp ExtendScript (.jsx -> .aep)
-   * with:
-   *  - 60fps Master Comp (1920x1080 or 1080x1920)
-   *  - Standardized CONTROLS Null with all 8 WebWrapped color tokens + Optical FX sliders
-   *  - Top Optical Texture Stack (35mm Fine Grain 10%, Optics Compensation, Chromatic RGB Split 1.5px)
-   *  - Voiceover Comp Markers synced to all 13 beats
-   *  - 13 color-blocked beat precomps/groups with targeted posterizeTime(12) on stop-motion tactile layers
+   * One beat as a SaaS Kit template with the reel's words, brand and length.
+   * opts: { dualFps: false for smooth cutouts, rgbSplit: false without colour split }
    */
-  function buildMasterAeProjectScript(opts) {
+  function beatSettings(beat, opts) {
+    var S = kitModule("saas", "./saas.js"), preset = S.getPreset(beat.id), st = S.defaultSettings(preset, REEL_BRAND);
+    st.duration = beat.duration;
+    st.controls.headline = beat.headline;
+    st.controls.subcopy = beat.subcopy;
+    if (opts && opts.dualFps === false) { st.controls.posterizeFps = 60; }
+    if (opts && opts.rgbSplit === false) { st.controls.rgbSplit = 0; }
+    return st;
+  }
+
+  /* What After Effects gets for one beat: in at its start, out when the next begins. */
+  function beatPayload(beat, opts) {
+    var S = kitModule("saas", "./saas.js");
+    var p = S.buildApplyPayload(S.getPreset(beat.id), beatSettings(beat, opts), { mode: "component", startTime: beat.startTime, comp: opts && opts.comp });
+    p.endTime = Math.round((beat.startTime + beat.duration) * 1000) / 1000;
+    return p;
+  }
+
+  /*
+   * The whole reel as a project: all 13 scenes with their full contents, the
+   * voiceover as comp markers, and film grain as one adjustment layer.
+   * opts: { width, height, fps, compName, dualFps, rgbSplit, grain (percent), saveDialog }
+   */
+  function masterKit(opts) {
     opts = opts || {};
-    var width = Number(opts.width) || 1920;
-    var height = Number(opts.height) || 1080;
-    var fps = Number(opts.fps) || 60;
-    var compName = String(opts.compName || "WebWrapped · 60fps Mixed-Media Master");
-    var grainOpacity = opts.grainOpacity != null ? Number(opts.grainOpacity) : 10;
-    var rgbSplitPx = opts.rgbSplitPx != null ? Number(opts.rgbSplitPx) : 1.5;
-    var posterizeFps = Number(opts.posterizeFps) || 12;
-    var saveDialog = opts.saveDialog !== false;
+    var S = kitModule("saas", "./saas.js"), comp = { width: Number(opts.width) || 1920, height: Number(opts.height) || 1080 }, ink = hexToAeRgb(PALETTE.ink);
+    return {
+      compName: String(opts.compName || "WebWrapped \u00b7 Promo Reel"),
+      width: comp.width, height: comp.height, fps: Number(opts.fps) || 60, duration: TOTAL_DURATION,
+      brand: REEL_BRAND, bgColor: ink,
+      primaryRgb: S.hexToRgb01(REEL_BRAND.primaryColor).concat([1]), secondaryRgb: S.hexToRgb01(REEL_BRAND.secondaryColor).concat([1]),
+      surfaceRgb: S.hexToRgb01(REEL_BRAND.surfaceColor).concat([1]), surfaceLightRgb: S.hexToRgb01(REEL_BRAND.surfaceLight).concat([1]),
+      grain: opts.grain != null ? Number(opts.grain) : 8,
+      markers: BEATS.map(function (b) { return { t: b.startTime, duration: b.duration, comment: b.num + " " + b.shortTitle + ": " + b.voiceover }; }),
+      saveAepDialog: opts.saveDialog !== false,
+      items: BEATS.map(function (b) { return beatPayload(b, { dualFps: opts.dualFps, rgbSplit: opts.rgbSplit, comp: comp }); })
+    };
+  }
 
-    var lines = [];
-    lines.push("/*");
-    lines.push(" * MotionForge Mixed-Media Promo Reel -> Native After Effects Project (.jsx -> .aep)");
-    lines.push(" * Master: " + compName + " (" + width + "x" + height + " @ " + fps + "fps, Dual " + posterizeFps + "fps Cutouts)");
-    lines.push(" * Strict ES3 ExtendScript (After Effects 2022–2026)");
-    lines.push(" */");
-    lines.push("(function () {");
-    lines.push("  if (!app.project) { app.newProject(); }");
-    lines.push("  app.beginUndoGroup(" + esc("MotionForge: Build " + compName) + ");");
-    lines.push("  try {");
-    lines.push("    var rootFolder = app.project.items.addFolder(\"_WebWrapped_MixedMedia_Kit\");");
-    lines.push("    var beatsFolder = app.project.items.addFolder(\"01_Beats_60fps\");");
-    lines.push("    beatsFolder.parentFolder = rootFolder;");
-    lines.push("    var master = app.project.items.addComp(" + esc(compName) + ", " + width + ", " + height + ", 1, " + TOTAL_DURATION + ", " + fps + ");");
-    lines.push("    master.parentFolder = rootFolder;");
-    lines.push("    master.bgColor = " + rgbLit(PALETTE.ink) + ";");
-    lines.push("    master.motionBlur = true;");
-    lines.push("");
-    lines.push("    /* Standardized CONTROLS Null — 8 WebWrapped Brand Tokens + Optical Texture Stack Sliders */");
-    lines.push("    var ctrl = master.layers.addNull();");
-    lines.push("    ctrl.name = \"CONTROLS\";");
-    lines.push("    ctrl.guideLayer = true;");
-    lines.push("    ctrl.comment = \"MF_BRAND_CONTROLS\";");
-    lines.push("    var cFx = ctrl.property(\"ADBE Effect Parade\");");
-    lines.push("    function addColor(name, rgb) { var e = cFx.addProperty(\"ADBE Color Control\"); e.name = name; e.property(1).setValue(rgb); }");
-    lines.push("    function addSlider(name, val) { var e = cFx.addProperty(\"ADBE Slider Control\"); e.name = name; e.property(1).setValue(val); }");
-    lines.push("    addColor(\"Electric Purple\", " + rgbLit(PALETTE.purple) + ");");
-    lines.push("    addColor(\"Acid Lime\", " + rgbLit(PALETTE.lime) + ");");
-    lines.push("    addColor(\"Hot Pink\", " + rgbLit(PALETTE.pink) + ");");
-    lines.push("    addColor(\"Tangerine\", " + rgbLit(PALETTE.tangerine) + ");");
-    lines.push("    addColor(\"Deep Blue\", " + rgbLit(PALETTE.blue) + ");");
-    lines.push("    addColor(\"Bright Yellow\", " + rgbLit(PALETTE.yellow) + ");");
-    lines.push("    addColor(\"Ink\", " + rgbLit(PALETTE.ink) + ");");
-    lines.push("    addColor(\"Paper\", " + rgbLit(PALETTE.paper) + ");");
-    lines.push("    addSlider(\"Posterize Cutout FPS\", " + posterizeFps + ");");
-    lines.push("    addSlider(\"35mm Grain Amount (%)\", " + grainOpacity + ");");
-    lines.push("    addSlider(\"Chromatic RGB Split (px)\", " + rgbSplitPx + ");");
-    lines.push("    addSlider(\"Optics Whip-Pan Distortion\", 14);");
-    lines.push("");
-
-    lines.push("    function easeInOut(prop, t0, t1, v0, v1) {");
-    lines.push("      prop.setValueAtTime(t0, v0);");
-    lines.push("      prop.setValueAtTime(t1, v1);");
-    lines.push("      try {");
-    lines.push("        var k1 = prop.nearestKeyIndex(t0), k2 = prop.nearestKeyIndex(t1);");
-    lines.push("        var n = prop.keyInTemporalEase(k1).length, oe = [], ie = [], i;");
-    lines.push("        for (i = 0; i < n; i++) { oe.push(new KeyframeEase(0, 22)); ie.push(new KeyframeEase(0, 82)); }");
-    lines.push("        prop.setInterpolationTypeAtKey(k1, KeyframeInterpolationType.BEZIER, KeyframeInterpolationType.BEZIER);");
-    lines.push("        prop.setInterpolationTypeAtKey(k2, KeyframeInterpolationType.BEZIER, KeyframeInterpolationType.BEZIER);");
-    lines.push("        prop.setTemporalEaseAtKey(k1, prop.keyInTemporalEase(k1), oe);");
-    lines.push("        prop.setTemporalEaseAtKey(k2, ie, prop.keyOutTemporalEase(k2));");
-    lines.push("      } catch (e) {}");
-    lines.push("    }");
-    lines.push("");
-
-    /* Voiceover & Beat Markers on Master Comp */
-    lines.push("    /* Synced Voiceover & Transition Markers */");
-    lines.push("    var compMk = master.markerProperty;");
-    for (var m = 0; m < BEATS.length; m++) {
-      var bm = BEATS[m];
-      lines.push("    try {");
-      lines.push("      var mv" + m + " = new MarkerValue(" + esc(bm.num + " " + bm.shortTitle + " [" + bm.transitionName + "]: " + bm.voiceover) + ");");
-      lines.push("      mv" + m + ".duration = " + bm.duration + ";");
-      lines.push("      compMk.setValueAtTime(" + bm.startTime + ", mv" + m + ");");
-      lines.push("    } catch (em" + m + ") {}");
-    }
-    lines.push("");
-
-    /* Build each of the 13 Beat Precomps */
-    for (var i = 0; i < BEATS.length; i++) {
-      var b = BEATS[i];
-      var cVar = "beatComp" + i;
-      var lVar = "beatLayer" + i;
-      lines.push("    /* Beat " + b.num + ": " + b.name + " (" + b.treatment + ") */");
-      lines.push("    var " + cVar + " = app.project.items.addComp(" + esc("Beat_" + b.num + "_" + b.shortTitle.replace(/\s+/g, "")) + ", " + width + ", " + height + ", 1, " + b.duration + ", " + fps + ");");
-      lines.push("    " + cVar + ".parentFolder = beatsFolder;");
-      lines.push("    " + cVar + ".bgColor = " + rgbLit(b.bgHex) + ";");
-      lines.push("    var bg" + i + " = " + cVar + ".layers.addSolid(" + rgbLit(b.bgHex) + ", " + esc("BG · " + b.bgHex) + ", " + width + ", " + height + ", 1, " + b.duration + ");");
-      lines.push("    bg" + i + ".locked = true;");
-      lines.push("    var card" + i + " = " + cVar + ".layers.addShape();");
-      lines.push("    card" + i + ".name = " + esc("UI · " + b.treatment) + ";");
-      lines.push("    (function (ly) {");
-      lines.push("      var g = ly.property(\"ADBE Root Vectors Group\").addProperty(\"ADBE Vector Group\");");
-      lines.push("      var v = g.property(\"ADBE Vectors Group\");");
-      lines.push("      var r = v.addProperty(\"ADBE Vector Shape - Rect\");");
-      lines.push("      r.property(\"ADBE Vector Rect Size\").setValue([" + Math.round(width * 0.62) + ", " + Math.round(height * 0.42) + "]);");
-      lines.push("      r.property(\"ADBE Vector Rect Roundness\").setValue(18);");
-      lines.push("      var fl = v.addProperty(\"ADBE Vector Graphic - Fill\");");
-      lines.push("      fl.property(\"ADBE Vector Fill Color\").setValue(" + rgbLit(b.accentHex) + ");");
-      lines.push("      var xf = ly.property(\"ADBE Transform Group\");");
-      lines.push("      easeInOut(xf.property(\"ADBE Scale\"), 0, 0.45, [86, 86], [100, 100]);");
-      lines.push("      easeInOut(xf.property(\"ADBE Opacity\"), 0, 0.25, 0, 100);");
-      lines.push("    })(card" + i + ");");
-      lines.push("    var txt" + i + " = " + cVar + ".layers.addText(" + esc(b.headline) + ");");
-      lines.push("    txt" + i + ".name = " + esc("TITLE · " + b.headline) + ";");
-      lines.push("    (function (ly) {");
-      lines.push("      var tp = ly.property(\"ADBE Text Properties\").property(\"ADBE Text Document\");");
-      lines.push("      var td = tp.value;");
-      lines.push("      td.fontSize = " + Math.round(Math.min(width, height) * 0.088) + ";");
-      lines.push("      td.fillColor = " + rgbLit(b.textHex) + ";");
-      lines.push("      td.justification = ParagraphJustification.CENTER_JUSTIFY;");
-      lines.push("      tp.setValue(td);");
-      lines.push("      var xf = ly.property(\"ADBE Transform Group\");");
-      lines.push("      easeInOut(xf.property(\"ADBE Position\"), 0, 0.42, [" + Math.round(width / 2) + ", " + Math.round(height / 2 + 54) + "], [" + Math.round(width / 2) + ", " + Math.round(height / 2) + "]);");
-      if (b.dualFps) {
-        lines.push("      /* Dual Frame-Rate Contrast: 12fps Stop-Motion Posterize strictly on tactile cutout/collage layer */");
-        lines.push("      var rotP = xf.property(\"ADBE Rotate Z\");");
-        lines.push("      if (rotP && rotP.canSetExpression) {");
-        lines.push("        rotP.expression = " + esc("posterizeTime(" + posterizeFps + "); wiggle(6, 2.2);") + ";");
-        lines.push("      }");
-        lines.push("      var posP = xf.property(\"ADBE Position\");");
-        lines.push("      if (posP && posP.canSetExpression) {");
-        lines.push("        posP.expression = " + esc("posterizeTime(" + posterizeFps + "); value;") + ";");
-        lines.push("      }");
-      }
-      lines.push("    })(txt" + i + ");");
-      lines.push("    var " + lVar + " = master.layers.add(" + cVar + ");");
-      lines.push("    " + lVar + ".startTime = " + b.startTime + ";");
-      lines.push("    " + lVar + ".inPoint = " + b.startTime + ";");
-      lines.push("    " + lVar + ".outPoint = " + Math.round((b.startTime + b.duration) * 100) / 100 + ";");
-      lines.push("    " + lVar + ".motionBlur = true;");
-      lines.push("    " + lVar + ".comment = " + esc("VO: " + b.voiceover + " | Transition: " + b.transitionName) + ";");
-      lines.push("");
-    }
-
-    /* Top Optical Texture Stack Adjustment Layers */
-    lines.push("    /* Top Optical Texture Stack (Adjustment Layers) */");
-    lines.push("    var adjOptics = master.layers.addSolid([1, 1, 1], \"FX · Optics Compensation (Whip-Pan)\", " + width + ", " + height + ", 1, " + TOTAL_DURATION + ");");
-    lines.push("    adjOptics.adjustmentLayer = true;");
-    lines.push("    try {");
-    lines.push("      var oc = adjOptics.property(\"ADBE Effect Parade\").addProperty(\"ADBE Optics Compensation\");");
-    lines.push("      oc.property(2).setValue(1); /* Reverse Lens Distortion */");
-    lines.push("      var fov = oc.property(1);");
-    lines.push("      fov.setValueAtTime(0, 0);");
-    lines.push("      fov.setValueAtTime(" + BEATS[1].startTime + ", 16);");
-    lines.push("      fov.setValueAtTime(" + (BEATS[1].startTime + 0.35) + ", 0);");
-    lines.push("      fov.setValueAtTime(" + BEATS[3].startTime + ", 14);");
-    lines.push("      fov.setValueAtTime(" + (BEATS[3].startTime + 0.45) + ", 0);");
-    lines.push("    } catch (eoc) {}");
-    lines.push("");
-    lines.push("    var adjRgb = master.layers.addSolid([1, 1, 1], \"FX · Chromatic RGB Split (" + rgbSplitPx + "px Impact)\", " + width + ", " + height + ", 1, " + TOTAL_DURATION + ");");
-    lines.push("    adjRgb.adjustmentLayer = true;");
-    lines.push("    try {");
-    lines.push("      var sh = adjRgb.property(\"ADBE Effect Parade\").addProperty(\"ADBE Shift Channels\");");
-    lines.push("      sh.name = \"MF RGB Split Hook\";");
-    lines.push("    } catch (ergb) {}");
-    lines.push("");
-    lines.push("    var adjGrain = master.layers.addSolid([0.5, 0.5, 0.5], \"FX · 35mm Fine Grain (" + grainOpacity + "%)\", " + width + ", " + height + ", 1, " + TOTAL_DURATION + ");");
-    lines.push("    adjGrain.adjustmentLayer = true;");
-    lines.push("    try {");
-    lines.push("      var gr = adjGrain.property(\"ADBE Effect Parade\").addProperty(\"ADBE Noise2\");");
-    lines.push("      gr.name = \"MF 35mm Fine Grain\";");
-    lines.push("      gr.property(1).setValue(" + grainOpacity + ");");
-    lines.push("    } catch (egr) {}");
-    lines.push("");
-    lines.push("    ctrl.moveToBeginning();");
-    lines.push("    master.openInViewer();");
-    if (saveDialog) {
-      lines.push("    app.project.saveWithDialog();");
-    }
-    lines.push("  } finally {");
-    lines.push("    app.endUndoGroup();");
-    lines.push("  }");
-    lines.push("})();");
-    return lines.join("\n") + "\n";
+  function buildMasterAeProjectScript(opts) {
+    return kitModule("aeExport", "./ae-export.js").generateAeProjectScript(masterKit(opts));
   }
 
   function exportCondensedPrompts() {
@@ -563,25 +418,20 @@
 
   function exportCompStructureGuide() {
     var out = [
-      "# Layered After Effects Comp Structure — WebWrapped 60fps Master",
-      "Master Comp: WebWrapped_Master_60fps (1920x1080 or 1080x1920, 60fps, " + TOTAL_DURATION.toFixed(1) + "s)",
+      "# WebWrapped promo reel: how the After Effects project is laid out",
+      "Main comp: 1920x1080 or 1080x1920, 60 fps, " + TOTAL_DURATION.toFixed(1) + " s",
       "",
-      "TOP STACK (Global Rig & Optical Texture Adjustment Layers):",
-      "  01. [Guide Null]  CONTROLS (8 Brand Color Controls + Posterize FPS 12 + Grain 10% + RGB Split 1.5px)",
-      "  02. [Adjustment]  FX · 35mm Fine Grain (Noise/Add Grain @ 8–12% opacity)",
-      "  03. [Adjustment]  FX · Chromatic RGB Split (1.5px horizontal offset triggered on Beat 02, 03, 07, 08 impacts)",
-      "  04. [Adjustment]  FX · Optics Compensation (Reverse Lens Distortion 10–18 keyframed on whip-pan cuts)",
+      "From the top layer down:",
+      "  CONTROLS           guide layer with the brand colours the scenes follow",
+      "  MF \u00b7 Film Grain    adjustment layer with noise over everything",
+      "  13 scenes          one comp each, with every part on its own named layer",
+      "  Comp markers       the voiceover line of each scene",
       "",
-      "SEQUENCED BEAT PRECOMPS (Alternating Optical Cuts & Kinetic Wipes):"
+      "Scenes:"
     ];
-    for (var i = 0; i < BEATS.length; i++) {
-      var b = BEATS[i];
-      out.push("  " + b.num + ". Beat_" + b.num + "_" + b.shortTitle.replace(/\s+/g, "") +
-        " [" + b.startTime.toFixed(2) + "s → " + (b.startTime + b.duration).toFixed(2) + "s] · " +
-        b.bgHex + " · " + b.treatment +
-        " · Cut: " + b.transitionName + " (" + b.transitionClass + ")" +
-        (b.dualFps ? " · posterizeTime(12) on cutouts/stickers" : ""));
-    }
+    BEATS.forEach(function (b) {
+      out.push("  " + b.num + " " + b.shortTitle + "  " + b.startTime.toFixed(2) + " to " + (b.startTime + b.duration).toFixed(2) + " s  " + b.bgHex + "  " + b.treatment + ", in by " + b.transitionName + (b.dualFps ? ", cutouts at 12 fps" : ""));
+    });
     return out.join("\n");
   }
 
@@ -592,6 +442,9 @@
     TOTAL_DURATION: TOTAL_DURATION,
     getBeatById: getBeatById,
     getBeatAtTime: getBeatAtTime,
+    beatSettings: beatSettings,
+    beatPayload: beatPayload,
+    masterKit: masterKit,
     buildMasterAeProjectScript: buildMasterAeProjectScript,
     exportCondensedPrompts: exportCondensedPrompts,
     exportCompStructureGuide: exportCompStructureGuide

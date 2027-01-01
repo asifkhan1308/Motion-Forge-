@@ -6,10 +6,10 @@ const saas = require("../core/saas.js");
 const aeExport = require("../core/ae-export.js");
 const presets = require("../core/presets.js");
 
-test("SaaS Kit catalog ships 149 declarative templates (>=112) across 13 categories with manifest metadata", () => {
-  assert.equal(saas.CATEGORIES.length, 13);
-  assert.ok(saas.PRESETS.length >= 145, `expected >= 145 presets, got ${saas.PRESETS.length}`);
-  assert.equal(saas.PRESETS.length, 149);
+test("SaaS Kit catalog ships its declarative templates across 17 categories with manifest metadata", () => {
+  const total = saas.PRESETS.length;
+  assert.equal(saas.CATEGORIES.length, 17);
+  assert.equal(total, 300);
   assert.equal(saas.THEME_MODES.length, 4);
   assert.ok(saas.BRAND_THEMES.some((b) => b.id === "crystal-alpha" && b.transparent === true), "expected crystal-alpha transparent brand kit");
   assert.ok(saas.BRAND_THEMES.some((b) => b.id === "webwrapped-pop" && b.primaryColor === "#7A2BFF"), "expected webwrapped-pop brand kit");
@@ -32,20 +32,21 @@ test("SaaS Kit catalog ships 149 declarative templates (>=112) across 13 categor
     assert.ok(Array.isArray(p.aspectRatios) && p.aspectRatios.includes("16:9") && p.aspectRatios.includes("9:16"), `aspectRatios on ${p.id}`);
     if (p.popular) { popularCount++; }
   }
-  assert.ok(popularCount >= 40, `expected >= 40 popular templates, got ${popularCount}`);
+  assert.equal(popularCount, 56, "every highlighted id is a real template");
+  saas.CATEGORIES.forEach((c) => assert.ok(saas.PRESETS.some((p) => p.popular && p.category === c.id), c.id + " has a highlight"));
 
   const transitionsList = saas.filterPresets(saas.PRESETS, { category: "transitions" });
-  assert.equal(transitionsList.length, 10);
+  assert.ok(transitionsList.length >= 10);
   const sfxList = saas.filterPresets(saas.PRESETS, { category: "sound-sfx" });
-  assert.equal(sfxList.length, 8);
+  assert.ok(sfxList.length >= 8);
   const bgList = saas.filterPresets(saas.PRESETS, { category: "backgrounds" });
-  assert.equal(bgList.length, 14);
+  assert.ok(bgList.length >= 14);
   const mmList = saas.filterPresets(saas.PRESETS, { category: "mixed-media" });
   assert.equal(mmList.length, 13);
 
   const manifest = saas.exportManifest();
-  assert.equal(manifest.count, 149);
-  assert.equal(manifest.templates.length, 149);
+  assert.equal(manifest.count, total);
+  assert.equal(manifest.templates.length, total);
   assert.ok(manifest.templates.some((t) => t.id === "ai-prompt-bar-v1"));
   assert.ok(manifest.templates.some((t) => t.id === "tr-glass-wipe"));
   assert.ok(manifest.templates.some((t) => t.id === "sfx-glass-whoosh"));
@@ -94,12 +95,13 @@ test("SaaS schema validator rejects malformed custom JSON presets", () => {
 test("filtering supports popular tab, search query, categories, type filter, sorting, favorites and recent ordering", () => {
   const pop = saas.filterPresets(saas.PRESETS, { category: "popular" });
   assert.ok(pop.length >= 35 && pop.every((p) => p.popular));
+  assert.deepEqual(pop.slice(0, 3).map((p) => p.id), ["ui-browser-pop", "data-chart-draw", "app-banking-home"], "highlights keep their hand-picked order");
 
   const kpi = saas.filterPresets(saas.PRESETS, { query: "kpi" });
   assert.ok(kpi.some((p) => p.id === "data-kpi-counter"));
 
   const aiList = saas.filterPresets(saas.PRESETS, { category: "ai-workflows" });
-  assert.equal(aiList.length, 11);
+  assert.equal(aiList.length, 19);
 
   const mods = saas.filterPresets(saas.PRESETS, { type: "modifier" });
   assert.ok(mods.length >= 9 && mods.every((p) => p.type === "modifier"));
@@ -141,86 +143,70 @@ test("buildApplyPayload compiles component and modifier tracks with synced brand
   assert.ok(modPayload.tracks.some((t) => t.prop === "blur" && t.from === 12 && t.to === 0));
 });
 
-test("aeExport generates valid strict-ES3 ExtendScript (.jsx -> .aep) with CONTROLS Null, sourceRectAtTime, Responsive Time, 3D Camera & reduceProject", () => {
-  const brand = saas.BRAND_THEMES.find((b) => b.id === "linear-obsidian");
-  const p1 = saas.getPreset("ui-browser-pop");
-  const p2 = saas.getPreset("micro-badge-pill");
-  const p3 = saas.getPreset("data-csv-bar-race");
-  const s1 = saas.defaultSettings(p1, brand); s1.dofEnabled = true; s1.cursorTrack = true; s1.autoFloat = true;
-  const s2 = saas.defaultSettings(p2, brand); s2.autoResize = true;
-  const s3 = saas.defaultSettings(p3, brand); s3.csvData = "Jan, 40\nFeb, 85\nMar, 130";
-  const items = [
-    saas.buildApplyPayload(p1, s1, { mode: "component", startTime: 0 }),
-    saas.buildApplyPayload(p2, s2, { mode: "component", startTime: 0.6 }),
-    saas.buildApplyPayload(p3, s3, { mode: "component", startTime: 1.4 })
-  ];
-  const script = aeExport.generateAeProjectScript({
-    compName: "Linear Launch Trailer",
-    width: 1920,
-    height: 1080,
-    fps: 60,
-    duration: 12,
-    brand: brand,
-    reduceProject: true,
-    saveAepDialog: true,
-    items: items
-  });
-
-  /* Must parse as strict ES3 so After Effects ExtendScript accepts it cleanly */
+/* What the exported script builds is tested in parts-host.test.js, in the After Effects simulator. */
+test("payloads carry the switches the host needs, and the script says how to run it", () => {
+  const alphaBrand = saas.BRAND_THEMES.find((b) => b.id === "crystal-alpha"), tr = saas.getPreset("tr-glass-wipe");
+  const st = Object.assign(saas.defaultSettings(tr, alphaBrand), { transparentBg: true, surfaceOpacity: 0.45, blendMode: "screen" });
+  const item = saas.buildApplyPayload(tr, st, { mode: "component", startTime: 0 });
+  assert.equal(item.transparentBg, true);
+  assert.equal(item.surfaceOpacity, 0.45);
+  assert.equal(item.blendMode, "screen");
+  const script = aeExport.generateAeProjectScript({ compName: "Crystal Alpha Overlay", width: 1920, height: 1080, fps: 60, duration: 8, brand: alphaBrand, transparentBg: true, reduceProject: true, items: [item] });
   assert.doesNotThrow(() => acorn.parse(script, { ecmaVersion: 3 }));
-  assert.ok(script.includes("_SaaS_Kit_Assets"));
-  assert.ok(script.includes('"CONTROLS"'));
-  assert.ok(script.includes("Theme Mode"));
-  assert.ok(script.includes("sourceRectAtTime"));
-  assert.ok(script.includes("in_start"));
-  assert.ok(script.includes("MF · 3D Camera"));
-  assert.ok(script.includes("MF · Cursor Target"));
-  assert.ok(script.includes("DATA · "));
-  assert.ok(script.includes("app.project.reduceProject"));
-  assert.ok(script.includes("app.project.saveWithDialog()"));
-  assert.ok(script.includes("KeyframeEase"));
-  assert.ok(script.includes("MF · Browser Frame Pop-In"));
+  assert.match(script, /File > Scripts > Run Script File/);
+  const kit = JSON.parse(script.slice(script.indexOf("var kit = ") + 10, script.indexOf(";\n\nvar made;")));
+  assert.deepEqual([kit.fps, kit.transparentBg, kit.reduceProject, kit.items[0].blendMode], [60, true, true, "screen"]);
+  assert.ok(kit.items[0].build.layers.length > 1);
 });
 
-test("aeExport supports Transparent Alpha mode, Surface Opacity & Glass Blur controls, Blend Mode, and SFX Cue guide layers (strict ES3)", () => {
-  const alphaBrand = saas.BRAND_THEMES.find((b) => b.id === "crystal-alpha");
-  const tr = saas.getPreset("tr-glass-wipe");
-  const sfx = saas.getPreset("sfx-glass-whoosh");
-  const sTr = saas.defaultSettings(tr, alphaBrand);
-  sTr.transparentBg = true;
-  sTr.surfaceOpacity = 0.45;
-  sTr.glassBlurPx = 22;
-  sTr.blendMode = "screen";
-  const sSfx = saas.defaultSettings(sfx, alphaBrand);
-  sSfx.transparentBg = true;
+test("an applied layer is rebuilt from its drop time, in any brand kit", () => {
+  const p = saas.getPreset("ui-browser-pop"), st = Object.assign(saas.defaultSettings(p), { delay: 0.5 });
+  const inst = { instanceId: "i1", mode: "component", presetId: p.id, startTime: 2.5, layerIndex: 3, settings: st };
+  const again = saas.updatePayload(inst, p, Object.assign({}, st, { delay: 1 }), { width: 1920, height: 1080 });
+  assert.deepEqual([again.instanceId, again.startTime], ["i1", 3], "the old delay goes, the new one counts from the same drop time");
 
-  const items = [
-    saas.buildApplyPayload(tr, sTr, { mode: "component", startTime: 0 }),
-    saas.buildApplyPayload(sfx, sSfx, { mode: "component", startTime: 0.4 })
-  ];
-  assert.equal(items[0].transparentBg, true);
-  assert.equal(items[0].surfaceOpacity, 0.45);
-  assert.equal(items[0].glassBlurPx, 22);
-  assert.equal(items[0].blendMode, "screen");
+  const light = saas.BRAND_THEMES.find((b) => b.mode === "light"), mod = { instanceId: "i2", mode: "modifier", presetId: "type-blur-sharp", startTime: 1, layerIndex: 5, settings: saas.defaultSettings(saas.getPreset("type-blur-sharp")) };
+  const kit = saas.brandPayload(light, [inst, mod], { width: 1080, height: 1920 });
+  assert.equal(kit.themeModeNum, 2);
+  assert.deepEqual(kit.updates.map((u) => u.instanceId), ["i1"], "a modifier has no colours to change");
+  assert.equal(kit.updates[0].meta.settings.brand.primaryColor, light.primaryColor);
+  assert.equal(kit.updates[0].startTime, 2.5);
+  assert.equal(st.brand.mode, "dark", "the settings passed in stay as they were");
+});
 
-  const script = aeExport.generateAeProjectScript({
-    compName: "Crystal Alpha Overlay",
-    width: 1920,
-    height: 1080,
-    fps: 60,
-    duration: 8,
-    brand: alphaBrand,
-    transparentBg: true,
-    items: items
-  });
+test("a project kit keeps each modifier behind the template it moves and says what stays behind", () => {
+  const make = (id, more) => Object.assign({ instanceId: id, presetId: id, presetName: saas.getPreset(id).name, mode: "component", startTime: 0, settings: saas.defaultSettings(saas.getPreset(id)) }, more);
+  const kit = saas.projectKit({ name: "Promo", width: 1080, height: 1920, fps: 25, duration: 12, brand: saas.defaultBrandTheme() }, [
+    make("ui-browser-pop", { layerIndex: 4 }), make("data-kpi-counter", { layerIndex: 2, startTime: 3, endTime: 7.5 }),
+    make("type-blur-sharp", { mode: "modifier", layerIndex: 4, startTime: 1 }), make("cam-auto-zoom", { mode: "modifier", layerIndex: 9 })
+  ]);
+  assert.deepEqual(kit.items.map((i) => i.presetId), ["ui-browser-pop", "type-blur-sharp", "data-kpi-counter"]);
+  assert.equal(kit.items[2].endTime, 7.5);
+  assert.deepEqual(kit.leftOut, [saas.getPreset("cam-auto-zoom").name]);
+  assert.deepEqual([kit.compName, kit.width, kit.height, kit.fps, kit.duration], ["Promo", 1080, 1920, 25, 12]);
+});
 
-  assert.doesNotThrow(() => acorn.parse(script, { ecmaVersion: 3 }));
-  assert.ok(script.includes("Surface Opacity (%)"));
-  assert.ok(script.includes("Glass Blur (px)"));
-  assert.ok(script.includes("bgLayer.guideLayer = true;"));
-  assert.ok(script.includes("bgLayer.enabled = false;"));
-  assert.ok(script.includes("BlendingMode.SCREEN"));
-  assert.ok(script.includes("MF_SFX_CUE:"));
+test("a transition dropped at the playhead covers the cut right there", () => {
+  const tr = saas.getPreset("tr-glass-wipe"), st = saas.defaultSettings(tr);
+  const p = saas.buildApplyPayload(tr, st, { mode: "component", startTime: 4, onCut: true });
+  assert.ok(Math.abs(p.startTime + p.build.mid - 4) < 1e-6);
+  const scene = saas.getPreset("ui-browser-pop");
+  assert.equal(saas.buildApplyPayload(scene, saas.defaultSettings(scene), { mode: "component", startTime: 4, onCut: true }).startTime, 4);
+});
+
+test("Stagger and Stagger order change when list items come in", () => {
+  const p = saas.getPreset("ui-browser-pop"), base = saas.defaultSettings(p);
+  const starts = (more) => {
+    const b = saas.buildContents(p, Object.assign({}, base, more), { width: 1920, height: 1080 });
+    assert.equal(b.lists, true);
+    return b.layers.filter((l) => l.t === "t" && /^Roadmap row \d+\/0$/.test(l.id)).map((l) => l.k.o.k[0][0]);
+  };
+  const normal = starts({}), wide = starts({ staggerPct: 200 }), back = starts({ staggerOrder: "reverse" }), none = starts({ staggerPct: 0 });
+  assert.ok(normal.length >= 4 && normal.every((t, i) => !i || t > normal[i - 1]));
+  assert.ok(wide[1] - wide[0] > normal[1] - normal[0]);
+  assert.deepEqual(back, normal.slice().reverse());
+  assert.ok(none.every((t) => t === none[0]));
+  assert.deepEqual(starts({ staggerOrder: "random" }), starts({ staggerOrder: "random" }));
 });
 
 test("core/presets accepts saved kind: saas entries for library export/import", () => {

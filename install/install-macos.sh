@@ -83,13 +83,20 @@ find_source() {
 
 ae_running() { pgrep -qf "Adobe After Effects" 2>/dev/null; }
 
+unsigned_on() { [ "$(defaults read "com.adobe.CSXS.$1" PlayerDebugMode 2>/dev/null)" = 1 ]; }
+
+# "defaults" hands the value to cfprefsd, which saves it a moment later and shows it
+# to other apps right away. Never restart cfprefsd here: that can drop the new value.
 enable_unsigned() {
-  local n
+  local n try
   for n in $CSXS_VERSIONS; do
-    defaults write "com.adobe.CSXS.$n" PlayerDebugMode 1 || die "could not write com.adobe.CSXS.$n."
+    for try in 1 2 3 4 5; do
+      defaults write "com.adobe.CSXS.$n" PlayerDebugMode 1 || die "could not write com.adobe.CSXS.$n."
+      unsigned_on "$n" && break
+      sleep 1
+    done
+    unsigned_on "$n" || die "macOS did not keep the setting com.adobe.CSXS.$n. Run the installer again."
   done
-  # macOS caches preferences; restart the cache so After Effects sees the new value.
-  killall cfprefsd 2>/dev/null || true
 }
 
 other_copies() {

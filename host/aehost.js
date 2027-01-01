@@ -46,7 +46,11 @@ var AE = (function () {
     MarkerValue: pick("MarkerValue"),
     ImportOptions: pick("ImportOptions"),
     ImportAsType: pick("ImportAsType"),
-    File: pick("File")
+    File: pick("File"),
+    Shape: pick("Shape"),
+    MaskMode: pick("MaskMode"),
+    ParagraphJustification: pick("ParagraphJustification"),
+    BlendingMode: pick("BlendingMode")
   };
 })();
 
@@ -66,7 +70,7 @@ function mfIs(x, name) { var C = AE[name]; return typeof C === "function" && x i
 function mfOk(data) { return { ok: true, data: data === undefined ? {} : data }; }
 function mfFail(msg) { return { ok: false, error: String(msg) }; }
 
-var MF_HOST_VERSION = "0.3.0";
+var MF_HOST_VERSION = "0.4.0";
 var MF_RIG_PREFIX = "// MotionForge spring rig";
 var MF_SLIDERS_TAG = "// sliders: ";
 var MF_SLIDER_MATCH = "ADBE Slider Control";
@@ -569,70 +573,520 @@ function mfApplyEase(args) {
 
 /* ---------- SaaS Animation Library ---------- */
 
-function mfSaasWriteKeys(prop, t0, t1, v0, v1, outEase, inEase) {
-  var k1, k2, need, oe, ie;
-  if (!prop || !prop.canVaryOverTime) { return; }
-  prop.setValueAtTime(t0, v0);
-  prop.setValueAtTime(t1, v1);
-  k1 = prop.nearestKeyIndex(t0);
-  k2 = prop.nearestKeyIndex(t1);
+/* A layer's Scale wants three eases even in 2D: the missing ones follow the last. */
+function mfEaseFor(list, need) {
+  var out = mfEase(list);
+  while (out.length && out.length < need) { out.push(out[out.length - 1]); }
+  return out.length === need ? out : null;
+}
+
+/* Eases one key; a side without an ease keeps what it has. */
+function mfSaasEaseKey(prop, t, inEase, outEase) {
+  var k, need, a, b;
   try {
-    need = prop.keyInTemporalEase(k1).length;
-    if (outEase && outEase.length === need) {
-      oe = mfEase(outEase);
-      prop.setInterpolationTypeAtKey(k1, AE.KeyframeInterpolationType.BEZIER, AE.KeyframeInterpolationType.BEZIER);
-      prop.setTemporalEaseAtKey(k1, prop.keyInTemporalEase(k1), oe);
-    }
-    if (inEase && inEase.length === need) {
-      ie = mfEase(inEase);
-      prop.setInterpolationTypeAtKey(k2, AE.KeyframeInterpolationType.BEZIER, AE.KeyframeInterpolationType.BEZIER);
-      prop.setTemporalEaseAtKey(k2, ie, prop.keyOutTemporalEase(k2));
-    }
+    k = prop.nearestKeyIndex(t);
+    need = prop.keyInTemporalEase(k).length;
+    a = inEase ? mfEaseFor(inEase, need) : null;
+    b = outEase ? mfEaseFor(outEase, need) : null;
+    if (!a && !b) { return; }
+    prop.setInterpolationTypeAtKey(k, AE.KeyframeInterpolationType.BEZIER, AE.KeyframeInterpolationType.BEZIER);
+    prop.setTemporalEaseAtKey(k, a || prop.keyInTemporalEase(k), b || prop.keyOutTemporalEase(k));
   } catch (e) { /* keep linear keys if AE rejects ease on this property */ }
 }
 
+/* Two keys and, where the motion turns back on its way, the ones in between: via [{ t, v, inEase, outEase }]. */
+function mfSaasWriteKeys(prop, t0, t1, v0, v1, outEase, inEase, via) {
+  var i;
+  if (!prop || !prop.canVaryOverTime) { return; }
+  via = via || [];
+  prop.setValueAtTime(t0, v0);
+  prop.setValueAtTime(t1, v1);
+  for (i = 0; i < via.length; i++) { prop.setValueAtTime(via[i].t, via[i].v); }
+  mfSaasEaseKey(prop, t0, null, outEase);
+  mfSaasEaseKey(prop, t1, inEase, null);
+  for (i = 0; i < via.length; i++) { mfSaasEaseKey(prop, via[i].t, via[i].inEase, via[i].outEase); }
+  /* Straight lines between them, also once another move adds its own keys to the same property. */
+  if (prop.isSpatial) {
+    mfPartsStraight(prop, prop.nearestKeyIndex(t0));
+    mfPartsStraight(prop, prop.nearestKeyIndex(t1));
+    for (i = 0; i < via.length; i++) { mfPartsStraight(prop, prop.nearestKeyIndex(via[i].t)); }
+  }
+}
+
+/*
+ * Writes the entrance (or modifier) tracks. Scale, opacity, rotation and
+ * position are relative to what the layer has at the end of the move, so a
+ * logo at 40% pops in to 40%. Returns the time windows it wrote with that
+ * base value, which is what removing the preset gives back.
+ */
 function mfSaasApplyTracks(layer, args) {
-  var xform = layer.property("ADBE Transform Group");
-  var tracks = args.tracks || [];
-  var i, tr, posProp, basePos, v0, v1, fx, blurEff, blurProp;
+  var tracks = args.tracks || [], windows = mfSaasWindows(tracks), i, j, tr, p, q, base, eff, via;
   if (args.threeD) { try { layer.threeDLayer = true; } catch (e3) {} }
   if (args.motionBlur) { try { layer.motionBlur = true; } catch (emb) {} }
 
   for (i = 0; i < tracks.length; i++) {
     tr = tracks[i];
-    if (tr.prop === "opacity") {
-      mfSaasWriteKeys(xform.property("ADBE Opacity"), tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
-    } else if (tr.prop === "scale") {
-      v0 = tr.from;
-      v1 = tr.to;
-      if (!layer.threeDLayer && v0.length > 2) { v0 = [v0[0], v0[1]]; }
-      if (!layer.threeDLayer && v1.length > 2) { v1 = [v1[0], v1[1]]; }
-      mfSaasWriteKeys(xform.property("ADBE Scale"), tr.t0, tr.t1, v0, v1, tr.outEase, tr.inEase);
-    } else if (tr.prop === "positionOffset") {
-      posProp = xform.property("ADBE Position");
-      if (posProp) {
-        basePos = posProp.valueAtTime(tr.t0, false);
-        v0 = [basePos[0] + tr.from[0], basePos[1] + tr.from[1]];
-        v1 = [basePos[0] + tr.to[0], basePos[1] + tr.to[1]];
-        if (basePos.length > 2) { v0.push(basePos[2]); v1.push(basePos[2]); }
-        mfSaasWriteKeys(posProp, tr.t0, tr.t1, v0, v1, tr.outEase, tr.inEase);
-      }
-    } else if (tr.prop === "rotateX" && layer.threeDLayer) {
-      mfSaasWriteKeys(xform.property("ADBE Rotate X"), tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
-    } else if (tr.prop === "rotateY" && layer.threeDLayer) {
-      mfSaasWriteKeys(xform.property("ADBE Rotate Y"), tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
-    } else if (tr.prop === "rotateZ") {
-      mfSaasWriteKeys(xform.property("ADBE Rotate Z"), tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
-    } else if (tr.prop === "blur") {
-      fx = layer.property("ADBE Effect Parade");
-      if (fx && fx.canAddProperty("ADBE Gaussian Blur 2")) {
-        blurEff = fx.property("MF SaaS Blur") || fx.addProperty("ADBE Gaussian Blur 2");
-        blurEff.name = "MF SaaS Blur";
-        blurProp = blurEff.property(1);
-        mfSaasWriteKeys(blurProp, tr.t0, tr.t1, tr.from, tr.to, tr.outEase, tr.inEase);
-      }
+    if ((tr.prop === "rotateX" || tr.prop === "rotateY") && !layer.threeDLayer) { continue; }
+    if (tr.prop === "blur") {
+      eff = layer.property("ADBE Effect Parade");
+      if (!eff || !eff.canAddProperty("ADBE Gaussian Blur 2")) { continue; }
+      if (!eff.property("MF SaaS Blur")) { eff.addProperty("ADBE Gaussian Blur 2").name = "MF SaaS Blur"; }
+    }
+    p = mfSaasTrackProp(layer, tr.prop);
+    if (!p) { continue; }
+    base = tr.prop === "blur" ? 0 : p.valueAtTime(tr.t1, true);
+    windows[i].b = base;
+    via = [];
+    if (tr.via && tr.via.length) { windows[i].k = []; }
+    for (j = 0; tr.via && j < tr.via.length; j++) {
+      q = tr.via[j];
+      windows[i].k.push(q.t);
+      via.push({ t: q.t, v: mfSaasOnBase(tr.prop, base, q.v), inEase: mfSaasEaseOnBase(tr.prop, base, q.inEase), outEase: mfSaasEaseOnBase(tr.prop, base, q.outEase) });
+    }
+    mfSaasWriteKeys(p, tr.t0, tr.t1, mfSaasOnBase(tr.prop, base, tr.from), mfSaasOnBase(tr.prop, base, tr.to),
+      mfSaasEaseOnBase(tr.prop, base, tr.outEase), mfSaasEaseOnBase(tr.prop, base, tr.inEase), via);
+  }
+  return windows;
+}
+
+/* Percent tracks move by a share of the base, so their speeds are that share too. */
+function mfSaasEaseOnBase(name, base, list) {
+  var out = [], i, f;
+  if (!list || (name !== "scale" && name !== "opacity")) { return list; }
+  for (i = 0; i < list.length; i++) {
+    f = name === "scale" ? base[Math.min(i, base.length - 1)] / 100 : (base > 0 ? base / 100 : 1);
+    out.push({ speed: Number(list[i].speed) * f, influence: list[i].influence });
+  }
+  return out;
+}
+
+/* A track value on top of what the layer has: percent of it, or added to it. */
+function mfSaasOnBase(name, base, v) {
+  var out, i;
+  if (name === "blur") { return v; }
+  if (typeof base === "number") { return name === "opacity" ? (base > 0 ? base * v / 100 : v) : base + v; }
+  out = [];
+  for (i = 0; i < base.length; i++) {
+    if (name === "scale") { out.push(i < v.length ? base[i] * v[i] / 100 : base[i]); }
+    else { out.push(i < v.length ? base[i] + v[i] : base[i]); }
+  }
+  return out;
+}
+
+/* ---------- Template contents ----------
+ * Makes the inside of a SaaS Kit template as a normal precomp: text layers you
+ * can retype, shape groups named after what they are, keyframes you can drag.
+ * The panel sends it compiled (the format is described in core/saas-parts.js).
+ *
+ * o: { fps, duration, folder?, link? (the comp whose CONTROLS layer drives the
+ *      brand colours), motionBlur, protect (mark the entrance as a protected
+ *      region), missing: [fonts that were not installed] }
+ */
+var MF_PARTS_TAG = "MF_PARTS:", MF_PART_TAG = "MF_PART:";
+/* Canvas blur (twice its sigma) to Blurriness and Softness, whose sigma is 0.3 of the value. */
+var MF_PARTS_BLUR = 1 / 0.6;
+
+/* One side of a cubic-bezier between two keys, as the speed and influence After Effects keeps. */
+function mfPartsEase(c, v0, v1, dt, need, leaving) {
+  var share = leaving ? c[1] / Math.max(0.001, c[0]) : (1 - c[3]) / Math.max(0.001, 1 - c[2]);
+  var inf = Math.max(0.1, Math.min(100, (leaving ? c[0] : 1 - c[2]) * 100)), list = [], i, d = 0;
+  if (need > 1) {
+    for (i = 0; i < need; i++) { list.push(new AE.KeyframeEase(i < v0.length ? share * (v1[i] - v0[i]) / dt : 0, inf)); }
+    return list;
+  }
+  if (typeof v0 === "number") { d = v1 - v0; }
+  else if (v0.length) {
+    for (i = 0; i < v0.length; i++) { d += (v1[i] - v0[i]) * (v1[i] - v0[i]); }
+    d = Math.sqrt(d);
+  } else { d = 1; }                                   /* paths: progress from one shape to the next */
+  return [new AE.KeyframeEase(share * d / dt, inf)];
+}
+
+/* How a side of a segment is interpolated: held, straight, or eased. */
+function mfPartsKind(c, leaving) {
+  if (c === "hold") { return leaving ? AE.KeyframeInterpolationType.HOLD : AE.KeyframeInterpolationType.LINEAR; }
+  return c[0] === c[1] && c[2] === c[3] ? AE.KeyframeInterpolationType.LINEAR : AE.KeyframeInterpolationType.BEZIER;
+}
+
+/* Writes a compiled track. as(value) turns a stored value into what the property takes. */
+function mfPartsKeys(prop, track, curves, as) {
+  var k = track.k, n = k.length, times = [], vals = [], i, at, need, before, after, inT, outT, inE, outE;
+  var eased = AE.KeyframeInterpolationType.BEZIER;
+  if (n < 2) { prop.setValue(as(k[0][1])); return; }
+  for (i = 0; i < n; i++) {
+    times.push(i && k[i][0] < times[i - 1] + 0.002 ? times[i - 1] + 0.002 : k[i][0]);
+    vals.push(as(k[i][1]));
+  }
+  prop.setValuesAtTimes(times, vals);
+  need = prop.keyInTemporalEase(1).length;
+  for (i = 0; i < n; i++) {
+    at = prop.numKeys === n ? i + 1 : prop.nearestKeyIndex(times[i]);
+    /* Straight paths: After Effects would round the corners of a path with three keys or more. */
+    if (n > 2 && prop.isSpatial) { mfPartsStraight(prop, at); }
+    before = i ? curves[k[i - 1][2] || 0] : null;
+    after = i < n - 1 ? curves[k[i][2] || 0] : null;
+    inT = before ? mfPartsKind(before, false) : AE.KeyframeInterpolationType.LINEAR;
+    outT = after ? mfPartsKind(after, true) : AE.KeyframeInterpolationType.LINEAR;
+    if (inT === eased || outT === eased) {
+      prop.setInterpolationTypeAtKey(at, eased, eased);
+      inE = inT === eased ? mfPartsEase(before, vals[i - 1], vals[i], times[i] - times[i - 1], need, false) : prop.keyInTemporalEase(at);
+      outE = outT === eased ? mfPartsEase(after, vals[i], vals[i + 1], times[i + 1] - times[i], need, true) : prop.keyOutTemporalEase(at);
+      prop.setTemporalEaseAtKey(at, inE, outE);
+      if (!before) { inT = eased; }
+      if (!after) { outT = eased; }
+    }
+    if (inT !== eased || outT !== eased) { prop.setInterpolationTypeAtKey(at, inT, outT); }
+  }
+  if (track.lp) { prop.expression = track.lp === "p" ? "loopOut(\"pingpong\")" : "loopOut(\"cycle\")"; }
+}
+
+function mfPartsSame(v) { return v; }
+
+function mfPartsStraight(prop, at) {
+  var none = prop.keyInSpatialTangent(at).length > 2 ? [0, 0, 0] : [0, 0];
+  prop.setSpatialTangentsAtKey(at, none, none);
+}
+
+/* New layers span the whole precomp, wherever its playhead is. */
+function mfPartsSpan(ly, comp) {
+  if (ly.startTime !== 0) { ly.startTime = 0; }
+  if (ly.inPoint !== 0) { ly.inPoint = 0; }
+  ly.outPoint = comp.duration;
+  return ly;
+}
+
+/* Moves of a shape group around its own pivot; what stays at its default is not touched. */
+function mfPartsMove(tg, e, curves) {
+  var k = e.k || {}, x = e.px || 0, y = e.py || 0;
+  if (x || y) {
+    tg.property("ADBE Vector Anchor").setValue([x, y]);
+    if (!k.p) { tg.property("ADBE Vector Position").setValue([x, y]); }
+  }
+  if (k.p) { mfPartsKeys(tg.property("ADBE Vector Position"), k.p, curves, function (v) { return [x + v[0], y + v[1]]; }); }
+  if (k.s) { mfPartsKeys(tg.property("ADBE Vector Scale"), k.s, curves, mfPartsSame); }
+  if (k.r) { mfPartsKeys(tg.property("ADBE Vector Rotation"), k.r, curves, mfPartsSame); }
+  if (k.o) { mfPartsKeys(tg.property("ADBE Vector Group Opacity"), k.o, curves, mfPartsSame); }
+}
+
+function mfPartsPath(q) {
+  var s = new AE.Shape(), v = [], a = [], b = [], i, p;
+  for (i = 0; i < q.v.length; i++) { p = q.v[i]; v.push([p[0], p[1]]); a.push([p[2], p[3]]); b.push([p[4], p[5]]); }
+  s.vertices = v; s.inTangents = a; s.outTangents = b;
+  s.closed = !!q.cl;
+  return s;
+}
+
+/* Follows a colour of the CONTROLS layer, where the project has one; keeps its own colour otherwise. */
+function mfPartsLink(prop, token, o) {
+  var name = { primary: "Primary Accent", secondary: "Secondary Accent", surface: "Surface Dark", light: "Surface Light" }[token];
+  if (!o.link || !name || !prop.canSetExpression) { return; }
+  prop.expression = "var c = value;\ntry { c = comp(" + mfPartsQuote(o.link) + ").layer(\"CONTROLS\").effect(\"" + name + "\")(\"Color\"); } catch (err) {}\nc;";
+}
+
+function mfPartsQuote(s) { return "\"" + String(s).replace(/\\/g, "\\\\").replace(/"/g, "\\\"") + "\""; }
+
+/* Paths, then trim, stroke, fill and copies: the order in which a shape group applies them. */
+function mfPartsItem(into, it, b, o) {
+  var i, q, p, t, k = it.k || {};
+  for (i = 0; i < it.q.length; i++) {
+    q = it.q[i];
+    if (q.s === "p") {
+      into.addProperty("ADBE Vector Shape - Group").property("ADBE Vector Shape").setValue(mfPartsPath(q));
+      continue;
+    }
+    t = q.s === "r" ? "Rect" : "Ellipse";
+    p = into.addProperty("ADBE Vector Shape - " + t);
+    p.property("ADBE Vector " + t + " Size").setValue([Math.max(0, q.w), Math.max(0, q.h)]);
+    if (q.x || q.y) { p.property("ADBE Vector " + t + " Position").setValue([q.x, q.y]); }
+    if (q.r) { p.property("ADBE Vector Rect Roundness").setValue(q.r); }
+  }
+  if (it.tr || k.te || k.ts) {
+    p = into.addProperty("ADBE Vector Filter - Trim");
+    if (k.ts) { mfPartsKeys(p.property("ADBE Vector Trim Start"), k.ts, b.curves, mfPartsSame); }
+    else if (it.tr && it.tr[0]) { p.property("ADBE Vector Trim Start").setValue(it.tr[0]); }
+    if (k.te) { mfPartsKeys(p.property("ADBE Vector Trim End"), k.te, b.curves, mfPartsSame); }
+    else if (it.tr) { p.property("ADBE Vector Trim End").setValue(it.tr[1]); }
+  }
+  if (it.st) {
+    p = into.addProperty("ADBE Vector Graphic - Stroke");
+    p.property("ADBE Vector Stroke Color").setValue([it.st[0], it.st[1], it.st[2], 1]);
+    if (it.st[3] < 1) { p.property("ADBE Vector Stroke Opacity").setValue(it.st[3] * 100); }
+    p.property("ADBE Vector Stroke Width").setValue(it.sw);
+    if (it.cp === 2) { p.property("ADBE Vector Stroke Line Cap").setValue(2); p.property("ADBE Vector Stroke Line Join").setValue(2); }
+    if (it.da) {
+      t = p.property("ADBE Vector Stroke Dashes");
+      t.addProperty("ADBE Vector Stroke Dash 1").setValue(it.da[0]);
+      t.addProperty("ADBE Vector Stroke Gap 1").setValue(it.da[1]);
+    }
+    mfPartsLink(p.property("ADBE Vector Stroke Color"), it.tl, o);
+  }
+  if (it.f) {
+    p = into.addProperty("ADBE Vector Graphic - Fill");
+    p.property("ADBE Vector Fill Color").setValue([it.f[0], it.f[1], it.f[2], 1]);
+    if (it.f[3] < 1) { p.property("ADBE Vector Fill Opacity").setValue(it.f[3] * 100); }
+    mfPartsLink(p.property("ADBE Vector Fill Color"), it.tk, o);
+  }
+  for (i = 0; it.rp && i < 2; i++) {
+    if (it.rp[i][0] < 2) { continue; }
+    p = into.addProperty("ADBE Vector Filter - Repeater");
+    p.property("ADBE Vector Repeater Copies").setValue(it.rp[i][0]);
+    t = p.property("ADBE Vector Repeater Transform");
+    (t.property("ADBE Vector Repeater Position") || t.property(2)).setValue([it.rp[i][1], it.rp[i][2]]);
+  }
+}
+
+/* A named group; its parts get groups of their own when there are several or when one moves by itself. */
+function mfPartsGroup(root, g, b, o) {
+  var vg = root.addProperty("ADBE Vector Group"), inner, sub, i, it, k, kind;
+  vg.name = g.n;
+  inner = vg.property("ADBE Vectors Group");
+  for (i = g.i.length - 1; i >= 0; i--) {
+    it = g.i[i];
+    k = it.k || {};
+    if (g.i.length === 1 && !k.p && !k.s && !k.r && !k.o) { mfPartsItem(inner, it, b, o); continue; }
+    kind = it.q[0].s === "r" ? "Box" : (it.q[0].s === "o" ? "Circle" : "Line");
+    sub = inner.addProperty("ADBE Vector Group");
+    sub.name = kind + " " + (i + 1);
+    mfPartsItem(sub.property("ADBE Vectors Group"), it, b, o);
+    mfPartsMove(sub.property("ADBE Vector Transform Group"), it, b.curves);
+  }
+  mfPartsMove(vg.property("ADBE Vector Transform Group"), g, b.curves);
+}
+
+function mfPartsShapes(comp, l, b, o) {
+  var ly = mfPartsSpan(comp.layers.addShape(), comp), root = ly.property("ADBE Root Vectors Group"), i;
+  /* The first group in the list is drawn in front, so the last one goes in first. */
+  for (i = l.g.length - 1; i >= 0; i--) { mfPartsGroup(root, l.g[i], b, o); }
+  ly.property("ADBE Transform Group").property("ADBE Anchor Point").setValue([0, 0]);
+  ly.property("ADBE Transform Group").property("ADBE Position").setValue([comp.width / 2, comp.height / 2]);
+  return ly;
+}
+
+/* The first installed font of a list, or the last one, which every Windows and Mac has. */
+function mfPartsFont(list, o) {
+  var key = list.join("|"), i, found, pick = null;
+  o.fonts = o.fonts || {};
+  if (o.fonts[key]) { return o.fonts[key]; }
+  for (i = 0; i < list.length && !pick; i++) {
+    try {
+      found = AE.app.fonts.getFontsByPostScriptName(list[i]);
+      if (found && found.length && !found[0].isSubstitute) { pick = list[i]; }
+    } catch (e) { return null; }                       /* before After Effects 24 there is no list to ask */
+  }
+  pick = pick || list[list.length - 1];
+  if (pick.split("-")[0] !== list[0].split("-")[0]) { mfPartsMissed(list[0], o); }
+  o.fonts[key] = pick;
+  return pick;
+}
+function mfPartsMissed(name, o) {
+  var i, base = String(name).split("-")[0];
+  for (i = 0; o.missing && i < o.missing.length; i++) { if (o.missing[i] === base) { return; } }
+  if (o.missing) { o.missing.push(base); }
+}
+
+function mfPartsTextStyle(src, l, b, o, words) {
+  var td = src.value, list = b.fonts[l.ff] || ["ArialMT"], font = mfPartsFont(list, o), i;
+  /* The Character panel's last settings would show up in new text. */
+  try { td.resetCharStyle(); } catch (e1) {}
+  try { td.resetParagraphStyle(); } catch (e2) {}
+  td.text = words;
+  td.fontSize = l.sz;
+  td.applyFill = true;
+  td.fillColor = [l.c[0], l.c[1], l.c[2]];
+  td.applyStroke = false;
+  td.tracking = l.ls || 0;
+  td.justification = l.al === 1 ? AE.ParagraphJustification.CENTER_JUSTIFY : (l.al === 2 ? AE.ParagraphJustification.RIGHT_JUSTIFY : AE.ParagraphJustification.LEFT_JUSTIFY);
+  try { td.leading = l.lh * l.sz; } catch (e3) {}
+  if (font) { td.font = font; src.setValue(td); return; }
+  for (i = 0; i < list.length; i++) {
+    try {
+      td.font = list[i];
+      src.setValue(td);
+      if (src.value.font === list[i]) { return; }
+    } catch (e4) {}
+  }
+  mfPartsMissed(list[0], o);
+}
+
+/* Reads the layer's own words, so retyping them keeps working. */
+function mfPartsWords(l, f) {
+  var s = "var s = \"\" + " + (l.like ? "thisComp.layer(" + mfPartsQuote(l.like) + ").text.sourceText" : "value") + ";\n";
+  if (!f) { return s + "s;"; }
+  s += "var t = time - thisLayer.startTime, a = " + f.t0 + ", b = " + f.t1 + ";\n" +
+    "var u = b > a ? Math.max(0, Math.min(1, (t - a) / (b - a))) : 1;\n";
+  if (f.d === "type") {
+    return s + "var n = Math.round(u * s.length), bar = \"\";\n" +
+      (f.caret ? "if (n < s.length ? t >= a - 0.4 : Math.floor(t * 2.2) % 2 === 0) { bar = \"|\"; }\n" : "") +
+      "s.substr(0, n) + bar;";
+  }
+  return s + (f.e === 2 ? "" : (f.e === 1 ? "u = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(2 - 2 * u, 3) / 2;\n" : "u = 1 - Math.pow(1 - u, 3);\n")) +
+    "var from = " + (f.from || 0) + ", out = s, m = s.match(/[0-9][0-9,]*(\\.[0-9]+)?/);\n" +
+    "if (m) {\n" +
+    "  var at = m.index, w = (from + (parseFloat(m[0].replace(/,/g, \"\")) - from) * u).toFixed(m[1] ? m[1].length - 1 : 0).split(\".\");\n" +
+    "  if (/,/.test(m[0])) { while (/^-?\\d{4}/.test(w[0])) { w[0] = w[0].replace(/^(-?\\d+)(\\d{3})/, \"$1,$2\"); } }\n" +
+    "  out = s.substr(0, at) + w.join(\".\") + s.substr(at + m[0].length);\n" +
+    "}\n" +
+    "out;";
+}
+
+/* A text animator with one range selector; unit 1 characters, 2 without spaces, 3 words, 4 lines. */
+function mfPartsAnimator(tp, name, unit, shape) {
+  var an = tp.property("ADBE Text Animators").addProperty("ADBE Text Animator"), sel, adv, p;
+  an.name = name;
+  sel = an.property("ADBE Text Selectors").addProperty("ADBE Text Selector");
+  adv = sel.property("ADBE Text Range Advanced");
+  if (adv && unit > 1) { p = adv.property("ADBE Text Range Type2") || adv.property(2); if (p) { p.setValue(unit); } }
+  if (adv && shape > 1) { p = adv.property("ADBE Text Range Shape") || adv.property(5); if (p) { p.setValue(shape); } }
+  return { props: an.property("ADBE Text Animator Properties"), sel: sel };
+}
+
+function mfPartsReveal(tp, f) {
+  var unit = f.by === "c" ? 2 : (f.by === "l" ? 4 : 3), an = mfPartsAnimator(tp, f.d === "in" ? "Reveal" : "Leave", unit, 2), more, p, off;
+  if (f.dx || f.dy) { an.props.addProperty("ADBE Text Position 3D").setValue([f.dx, f.dy, 0]); }
+  if (f.sc !== 100) { an.props.addProperty("ADBE Text Scale 3D").setValue([f.sc, f.sc, 100]); }
+  if (f.rot) { an.props.addProperty("ADBE Text Rotation").setValue(f.rot); }
+  if (f.op < 100) { an.props.addProperty("ADBE Text Opacity").setValue(f.op); }
+  if (f.bl) { an.props.addProperty("ADBE Text Blur").setValue([f.bl * MF_PARTS_BLUR, f.bl * MF_PARTS_BLUR]); }
+  if (unit > 2 && (f.sc !== 100 || f.rot)) {
+    /* Whole words and lines turn around their own middle, not letter by letter. */
+    more = tp.property("ADBE Text More Options");
+    p = more ? more.property("ADBE Text Anchor Point Option") || more.property(1) : null;
+    if (p) { try { p.setValue(unit - 1); } catch (e) {} }
+  }
+  off = an.sel.property("ADBE Text Percent Offset");
+  mfPartsKeys(off, { k: f.d === "in" ? [[f.t0, -100, 0], [f.t1, 100]] : [[f.t0, 100, 0], [f.t1, -100]] }, [[1 / 3, 1 / 3, 2 / 3, 2 / 3]], mfPartsSame);
+}
+
+function mfPartsTextFx(tp, src, l) {
+  var i, f, an, words = false;
+  for (i = 0; l.fx && i < l.fx.length; i++) {
+    f = l.fx[i];
+    if (f.d === "count" || f.d === "type") { src.expression = mfPartsWords(l, f); words = true; }
+    else if (f.d === "in" || f.d === "out") { mfPartsReveal(tp, f); }
+    else if (f.d === "sweep") {
+      an = mfPartsAnimator(tp, "Shine", 1, 4);
+      an.props.addProperty("ADBE Text Fill Color").setValue([f.c[0], f.c[1], f.c[2], 1]);
+      an.sel.property("ADBE Text Percent End").setValue(f.wd);
+      mfPartsKeys(an.sel.property("ADBE Text Percent Offset"), { k: [[f.t0, -f.wd, 0], [f.t1, 100]], lp: f.lp }, [[1 / 3, 1 / 3, 2 / 3, 2 / 3]], mfPartsSame);
+    } else if (f.d === "track") {
+      an = mfPartsAnimator(tp, "Spacing", 1, 1);
+      mfPartsKeys(an.props.addProperty("ADBE Text Tracking Amount"), { k: [[f.t0, f.from, 0], [f.t1, 0]] }, [[0.33, 1, 0.68, 1]], mfPartsSame);
     }
   }
+  if (l.like && !words) { src.expression = mfPartsWords(l, null); }
+}
+
+/* A rectangle; with round corners it always has eight points, so that its keys can change size. */
+function mfPartsFrame(l, t, r, b, round) {
+  var s = new AE.Shape(), q = Math.max(0, Math.min(round || 0, (r - l) / 2, (b - t) / 2)), k = q * 0.5523;
+  if (round) {
+    s.vertices = [[l + q, t], [r - q, t], [r, t + q], [r, b - q], [r - q, b], [l + q, b], [l, b - q], [l, t + q]];
+    s.inTangents = [[-k, 0], [0, 0], [0, -k], [0, 0], [k, 0], [0, 0], [0, k], [0, 0]];
+    s.outTangents = [[0, 0], [k, 0], [0, 0], [0, k], [0, 0], [-k, 0], [0, 0], [0, -k]];
+  } else { s.vertices = [[l, t], [r, t], [r, b], [l, b]]; }
+  s.closed = true;
+  return s;
+}
+function mfPartsMask(ly, name) {
+  var m = ly.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
+  m.name = name;
+  return m;
+}
+
+function mfPartsText(comp, l, b, o, words) {
+  var ly = mfPartsSpan(comp.layers.addText("Text"), comp), tp = ly.property("ADBE Text Properties"), src = tp.property("ADBE Text Document"), xf = ly.property("ADBE Transform Group");
+  var k = l.k || {}, x = comp.width / 2 + l.px, y = comp.height / 2 + l.py, size = l.sz, a = l.a == null ? 1 : l.a, box, td, w, i, side;
+  mfPartsTextStyle(src, l, b, o, words);
+  box = ly.sourceRectAtTime(0, false);
+  if (l.mw && box.width > l.mw) {
+    size = l.sz * l.mw / box.width;
+    td = src.value; td.fontSize = size;
+    try { td.leading = l.lh * size; } catch (e) {}
+    src.setValue(td);
+    box = ly.sourceRectAtTime(0, false);
+  }
+  /* The layer's origin is the start of its baseline; its anchor goes where the group turns. */
+  xf.property("ADBE Anchor Point").setValue([l.px - l.x, l.py - l.y]);
+  if (k.p) { mfPartsKeys(xf.property("ADBE Position"), k.p, b.curves, function (v) { return [x + v[0], y + v[1]]; }); }
+  else { xf.property("ADBE Position").setValue([x, y]); }
+  if (k.s) { mfPartsKeys(xf.property("ADBE Scale"), k.s, b.curves, mfPartsSame); }
+  if (k.r) { mfPartsKeys(xf.property("ADBE Rotate Z"), k.r, b.curves, mfPartsSame); }
+  if (k.o) { mfPartsKeys(xf.property("ADBE Opacity"), k.o, b.curves, function (v) { return v * a; }); }
+  else if (a < 1) { xf.property("ADBE Opacity").setValue(a * 100); }
+  mfPartsTextFx(tp, src, l);
+  if (l.mk) {
+    /* Wide enough for longer words; a sideways reveal needs its edge. */
+    side = 4000;
+    for (i = 0; l.fx && i < l.fx.length; i++) { if (l.fx[i].dx) { side = size * 0.1; } }
+    w = Math.max(1, box.width);
+    mfPartsMask(ly, "Reveal edge").property("ADBE Mask Shape").setValue(mfPartsFrame(
+      (l.al === 1 ? -w / 2 : (l.al === 2 ? -w : 0)) - side, -size * 0.92, (l.al === 1 ? w / 2 : (l.al === 2 ? 0 : w)) + side, size * 0.28 + (String(words).split("\r").length - 1) * l.lh * size));
+  }
+  return ly;
+}
+
+/* What hides or softens a whole layer: its wipe window, blur and shadows. */
+function mfPartsFinish(ly, l, b, o) {
+  var dx = l.t === "t" ? l.x : 0, dy = l.t === "t" ? l.y : 0, tint = l.t === "t" && l.tk && o.link, fx, e, m, i, q;
+  if (l.ck) {
+    m = mfPartsMask(ly, "Window");
+    if (l.mk) { m.maskMode = AE.MaskMode.INTERSECT; }
+    mfPartsKeys(m.property("ADBE Mask Shape"), l.ck, b.curves, function (v) { return mfPartsFrame(v[0] - dx, v[1] - dy, Math.max(v[0], v[2]) - dx, Math.max(v[1], v[3]) - dy, l.ck.r); });
+  }
+  for (i = 0; l.fx && i < l.fx.length; i++) { if (l.fx[i].d === "sweep") { tint = false; } }
+  fx = l.bl || l.sh || tint ? ly.property("ADBE Effect Parade") : null;
+  if (tint && fx.canAddProperty("ADBE Fill")) {
+    e = fx.addProperty("ADBE Fill").property("ADBE Fill-0002");
+    e.setValue([l.c[0], l.c[1], l.c[2], 1]);
+    mfPartsLink(e, l.tk, o);
+  }
+  if (fx && l.bl && fx.canAddProperty("ADBE Gaussian Blur 2")) { fx.addProperty("ADBE Gaussian Blur 2").property(1).setValue(l.bl * MF_PARTS_BLUR); }
+  for (i = 0; fx && l.sh && i < l.sh.length; i++) {
+    q = l.sh[i];
+    if (!fx.canAddProperty("ADBE Drop Shadow")) { break; }
+    e = fx.addProperty("ADBE Drop Shadow");
+    e.name = q.y ? "Shadow" : "Glow";
+    e.property("ADBE Drop Shadow-0001").setValue([q.c[0], q.c[1], q.c[2], 1]);
+    e.property("ADBE Drop Shadow-0002").setValue(q.a * 255);
+    e.property("ADBE Drop Shadow-0003").setValue(180);
+    e.property("ADBE Drop Shadow-0004").setValue(q.y);
+    e.property("ADBE Drop Shadow-0005").setValue(q.b * MF_PARTS_BLUR);
+  }
+}
+
+/* One compiled layer, added on top. words: text typed in After Effects that replaces the panel's. */
+function mfPartsLayer(comp, l, b, o, words) {
+  var ly = l.t === "t" ? mfPartsText(comp, l, b, o, words == null ? l.s : words) : mfPartsShapes(comp, l, b, o);
+  mfPartsFinish(ly, l, b, o);
+  ly.name = l.n;
+  ly.comment = MF_PART_TAG + l.sig + "|" + encodeURIComponent(l.id) + (l.t === "t" ? "|" + encodeURIComponent(l.s) : "");
+  if (o.motionBlur) { ly.motionBlur = true; }
+  return ly;
+}
+
+function mfPartsSize(v, pad) { return Math.max(4, 2 * Math.ceil((v + 2 * pad) / 2)); }
+/* A transition is as long as its move; everything else stays until the comp it is used in ends. */
+function mfPartsLength(b, o) { return b.mid != null ? b.dur : Math.max(b.dur + 1, o.duration || 0); }
+
+function mfPartsComp(b, o) {
+  var comp = AE.app.project.items.addComp(o.name || b.name, mfPartsSize(b.w, b.pad), mfPartsSize(b.h, b.pad), 1, mfPartsLength(b, o), o.fps || 30), i;
+  comp.comment = MF_PARTS_TAG + "1";
+  if (o.folder) { comp.parentFolder = o.folder; }
+  if (o.motionBlur) { comp.motionBlur = true; }
+  for (i = 0; i < b.layers.length; i++) { mfPartsLayer(comp, b.layers[i], b, o, null); }
+  mfPartsProtect(comp, b, o);
+  return comp;
+}
+
+/* Responsive Design - Time: the entrance keeps its speed when the layer that shows this comp is stretched. */
+function mfPartsProtect(comp, b, o) {
+  var marks = comp.markerProperty, i, m;
+  for (i = marks ? marks.numKeys : 0; i >= 1; i--) { if (marks.keyValue(i).comment === "Intro") { marks.removeKey(i); } }
+  if (!marks || !o.protect || b.mid != null) { return; }
+  m = new AE.MarkerValue("Intro");
+  m.duration = b.dur;
+  try { m.protectedRegion = true; } catch (e) { return; }
+  marks.setValueAtTime(0, m);
 }
 
 /* ---------- SaaS Kit instance records ----------
@@ -640,13 +1094,18 @@ function mfSaasApplyTracks(layer, args) {
  * layer comment:
  *   MF_SAAS:{"v":2,"items":[record, ...]}
  *   record: { instanceId, presetId, presetName, mode, engineMode,
- *             startTime, duration, settings, windows: [{ prop, t0, t1 }] }
+ *             startTime, duration, settings, fit?, role?, mid?,
+ *             windows: [{ prop, t0, t1, b?, k? }], x?: [{ p, s }], loop? }
+ *   b: what the property had before the preset, given back when it goes.
+ *   k: times of the keys between t0 and t1, where a spring turns back.
+ *   x: expressions that loop or float a property; loop: the precomp's time is remapped.
+ *   role: scene, transition (mid: seconds until it covers the screen) or background.
  * mode "component": the layer was made by MotionForge and belongs to it.
  * mode "modifier": the keyframes inside `windows` on someone else's layer.
  * A 0.2.0 comment (the bare preset meta) reads as one record.
  */
 var MF_SAAS_TAG = "MF_SAAS:";
-var MF_SAAS_NAME = "MF · ";
+var MF_SAAS_NAME = "MF \u00b7 ";
 
 function mfStartsWith(s, prefix) { return s.substr(0, prefix.length) === prefix; }
 
@@ -695,14 +1154,14 @@ function mfSaasWindows(tracks) {
   return out;
 }
 
-function mfSaasRecord(args, mode, engineMode) {
-  var w = mfSaasWindows(args.tracks), i, lo = null, hi = null, dur;
+function mfSaasRecord(args, mode, engineMode, windows) {
+  var w = windows || mfSaasWindows(args.tracks), i, lo = null, hi = null, dur, rec;
   for (i = 0; i < w.length; i++) {
     lo = lo === null ? w[i].t0 : Math.min(lo, w[i].t0);
     hi = hi === null ? w[i].t1 : Math.max(hi, w[i].t1);
   }
-  dur = hi !== null ? hi - lo : ((args.meta && args.meta.settings && Number(args.meta.settings.duration)) || 0.8);
-  return {
+  dur = args.build ? args.build.dur : (hi !== null ? hi - lo : ((args.meta && args.meta.settings && Number(args.meta.settings.duration)) || 0.8));
+  rec = {
     instanceId: mfSaasNewId(),
     presetId: String(args.presetId || (args.meta && args.meta.presetId) || ""),
     presetName: String(args.presetName || "SaaS Element"),
@@ -713,12 +1172,16 @@ function mfSaasRecord(args, mode, engineMode) {
     settings: (args.meta && args.meta.settings) || {},
     windows: w
   };
+  if (args.build) { rec.fit = Number(args.fit) || 1; }
+  if (args.role) { rec.role = String(args.role); }
+  if (args.build && args.build.mid != null) { rec.mid = args.build.mid; }
+  return rec;
 }
 
-/* Every record in the comp, top layer first, in each layer's own order. */
+/* Every record in the comp from the lowest layer up, which is the order they were added and play in. */
 function mfSaasAll(comp) {
   var out = [], i, j, layer, items;
-  for (i = 1; i <= comp.numLayers; i++) {
+  for (i = comp.numLayers; i >= 1; i--) {
     layer = comp.layer(i);
     items = mfSaasRead(layer);
     for (j = 0; j < items.length; j++) { out.push({ layer: layer, items: items, at: j, item: items[j] }); }
@@ -749,9 +1212,11 @@ function mfSaasPublic(layer, item) {
     presetName: item.presetName,
     mode: item.mode,
     engineMode: item.engineMode,
+    role: item.role || "scene",
     visible: item.mode === "component" ? layer.enabled !== false : true,
     locked: layer.locked === true,
     startTime: item.startTime,
+    endTime: item.mode === "component" ? layer.outPoint : null,
     duration: item.duration,
     settings: item.settings
   };
@@ -774,29 +1239,129 @@ function mfSaasTrackProp(layer, name) {
   return null;
 }
 
-/* Removes the keyframes a record wrote: only those inside its own time windows. */
-function mfSaasClearWindows(layer, item) {
+/* Whether another record on the layer wrote a key of this property at t too. */
+function mfSaasClaimed(items, item, prop, t) {
+  var i, j, k, w;
+  for (i = 0; items && i < items.length; i++) {
+    if (items[i] === item) { continue; }
+    for (j = 0; j < items[i].windows.length; j++) {
+      w = items[i].windows[j];
+      if (w.prop !== prop) { continue; }
+      if (Math.abs(t - w.t0) < 1e-4 || Math.abs(t - w.t1) < 1e-4) { return true; }
+      for (k = 0; w.k && k < w.k.length; k++) { if (Math.abs(t - w.k[k]) < 1e-4) { return true; } }
+    }
+  }
+  return false;
+}
+
+/* ---------- Loop and float ---------- */
+
+var MF_PLAY_TAG = "// MotionForge play";
+
+/* The first lines of those expressions: seconds since the template began, and t, how far into it to be (S.playTime in core/saas.js). */
+function mfSaasClock(args, off) {
+  var d = args.build ? args.build.dur : Math.max(0.05, Number(args.duration) || 1), h = Math.max(0.2, Number(args.holdTime) || 0.6);
+  var s = MF_PLAY_TAG + "\nvar since = time - thisLayer.startTime - " + off + ", t = Math.max(0, since);\n";
+  if (args.loopMode === "loop") { s += "t = t % " + mfRound4(d + h) + ";\n"; }
+  if (args.loopMode === "ping-pong") { s += "t = t % " + mfRound4(2 * d + h) + ";\nif (t > " + mfRound4(d + h / 2) + ") { t = " + mfRound4(2 * d + h) + " - t; }\n"; }
+  return s;
+}
+function mfRound4(v) { return Math.round(v * 10000) / 10000; }
+
+/*
+ * Repeats a template or lets it float, by expression, so its keyframes stay
+ * as they are. A property that already has an expression of yours is left
+ * alone. Returns what it set: [{ p: property, s: expression }].
+ */
+function mfSaasPlay(layer, args, windows, rec) {
+  var loop = (args.loopMode === "loop" || args.loopMode === "ping-pong") && !(args.build && args.build.mid != null), names = [], set = [], off, clock, i, p, s;
+  if (!loop && !args.autoFloat) { return set; }
+  off = mfRound4(Math.max(0, Number(args.startTime) || 0) - layer.startTime);
+  clock = mfSaasClock(loop ? args : { duration: 1 }, off);
+  for (i = 0; loop && i < windows.length; i++) { if (mfIndexOf(names, windows[i].prop) < 0) { names.push(windows[i].prop); } }
+  if (args.autoFloat && mfIndexOf(names, "positionOffset") < 0) { names.push("positionOffset"); }
+  for (i = 0; i < names.length; i++) {
+    p = mfSaasTrackProp(layer, names[i]);
+    if (!p || !p.canSetExpression || (p.expression && !mfStartsWith(String(p.expression), MF_PLAY_TAG))) { continue; }
+    s = clock + "var v = " + (loop ? "valueAtTime(thisLayer.startTime + " + off + " + t)" : "value") + ";\n";
+    if (args.autoFloat && names[i] === "positionOffset") {
+      s += "var y = v[1] + Math.sin(since * 2.6) * " + mfRound4(Number(args.floatPx) || 0) + ";\nv = v.length > 2 ? [v[0], y, v[2]] : [v[0], y];\n";
+    }
+    p.expression = s + "v;";
+    set.push({ p: names[i], s: s + "v;" });
+  }
+  if (loop && args.build && layer.canSetTimeRemapEnabled) {
+    layer.timeRemapEnabled = true;
+    layer.property("ADBE Time Remapping").expression = clock + "t;";
+    rec.loop = true;
+  }
+  return set;
+}
+
+/* Takes a record's expressions off; one that another record of the layer set there comes back. */
+function mfSaasStop(layer, item, items) {
+  var i, j, k, p, before;
+  for (i = 0; item.x && i < item.x.length; i++) {
+    p = mfSaasTrackProp(layer, item.x[i].p);
+    if (!p || !mfStartsWith(String(p.expression), MF_PLAY_TAG)) { continue; }
+    before = "";
+    for (j = 0; items && j < items.length; j++) {
+      for (k = 0; items[j] !== item && items[j].x && k < items[j].x.length; k++) { if (items[j].x[k].p === item.x[i].p) { before = items[j].x[k].s; } }
+    }
+    p.expression = before;
+  }
+  if (item.loop) { try { layer.timeRemapEnabled = false; } catch (e) {} }
+  delete item.x;
+  delete item.loop;
+}
+
+/* ---------- Taking keyframes back ---------- */
+
+/*
+ * Removes the keyframes a record wrote: those inside its own time windows,
+ * unless another of the layer's records (items) needs them. Gives back the
+ * value from before once no key is left.
+ */
+function mfSaasClearWindows(layer, item, items) {
   var i, k, w, p, t, removed = 0;
+  mfSaasStop(layer, item, items);
   for (i = 0; i < item.windows.length; i++) {
     w = item.windows[i];
     p = mfSaasTrackProp(layer, w.prop);
     if (!p || !p.numKeys) { continue; }
     for (k = p.numKeys; k >= 1; k--) {
       t = p.keyTime(k);
-      if (t >= w.t0 - 1e-4 && t <= w.t1 + 1e-4) { p.removeKey(k); removed++; }
+      if (t >= w.t0 - 1e-4 && t <= w.t1 + 1e-4 && !mfSaasClaimed(items, item, w.prop, t)) { p.removeKey(k); removed++; }
     }
+    if (p.numKeys) { continue; }
+    if (w.prop === "blur") { try { layer.property("ADBE Effect Parade").property("MF SaaS Blur").remove(); } catch (e1) {} }
+    else if (w.b != null) { try { p.setValue(w.b); } catch (e2) {} }
   }
   return removed;
 }
 
+/* Takes a modifier off a layer: its keys, and the 3D switch if the modifier turned it on and nothing else needs it. */
+function mfSaasUndoModifier(layer, items, at) {
+  var item = items[at], i;
+  mfSaasClearWindows(layer, item, items);
+  items.splice(at, 1);
+  if (!item.flat) { return; }
+  for (i = 0; i < items.length; i++) { if (items[i].threeD || items[i].flat) { items[i].flat = true; return; } }
+  try { layer.threeDLayer = false; } catch (e) {}
+}
+
 /* Moves a component layer (and its keys) in time; its records move with it. */
 function mfSaasShift(layer, items, delta) {
-  var i, j;
+  var i, j, k, w;
   if (!delta) { return; }
   layer.startTime = layer.startTime + delta;
   for (i = 0; i < items.length; i++) {
     items[i].startTime = Math.max(0, items[i].startTime + delta);
-    for (j = 0; j < items[i].windows.length; j++) { items[i].windows[j].t0 += delta; items[i].windows[j].t1 += delta; }
+    for (j = 0; j < items[i].windows.length; j++) {
+      w = items[i].windows[j];
+      w.t0 += delta; w.t1 += delta;
+      for (k = 0; w.k && k < w.k.length; k++) { w.k[k] += delta; }
+    }
   }
 }
 
@@ -842,19 +1407,269 @@ function mfSaasStyle(layer, args) {
   }
 }
 
+/* ---------- Template precomps in the project ---------- */
+
+var MF_TEMPLATES_FOLDER = "MotionForge Templates";
+
+/* The precomp a component layer shows when MotionForge built it, otherwise null. */
+function mfSaasSource(layer) {
+  var src = null;
+  try { src = layer.source; } catch (e) { return null; }
+  if (!src || !(mfIs(src, "CompItem"))) { return null; }
+  return mfStartsWith(String(src.comment || ""), MF_PARTS_TAG) ? src : null;
+}
+
+/* How many layers in the project show this item. */
+function mfSaasUses(src) {
+  var comps = src.usedIn, n = 0, i, j, other;
+  for (i = 0; comps && i < comps.length; i++) {
+    for (j = 1; j <= comps[i].numLayers; j++) {
+      other = comps[i].layer(j).source;
+      if (other && other.id === src.id) { n++; }
+    }
+  }
+  return n;
+}
+
+/* A background goes behind everything but the full-frame layers at the bottom of the comp, which would hide it. */
+function mfSaasSendBack(comp, layer) {
+  var i, other, src, rec;
+  for (i = comp.numLayers; i > layer.index; i--) {
+    other = comp.layer(i);
+    if (other.nullLayer || mfIs(other, "CameraLayer") || mfIs(other, "LightLayer")) { continue; }
+    src = other.adjustmentLayer || other.enabled === false ? null : other.source;
+    rec = mfSaasRead(other)[0];
+    if (!src || !(src.width >= comp.width && src.height >= comp.height) || (rec && rec.role !== "background")) { break; }
+  }
+  if (i > layer.index) { layer.moveAfter(comp.layer(i)); }
+}
+
+/* Keeps a template on screen until t, where its precomp was made for a shorter comp. */
+function mfSaasHoldUntil(layer, t) {
+  var src = mfSaasSource(layer), need = t - layer.startTime, i;
+  if (src && !layer.timeRemapEnabled && src.duration < need) {
+    src.duration = need;
+    for (i = 1; i <= src.numLayers; i++) { if (!src.layer(i).locked) { src.layer(i).outPoint = need; } }
+  }
+  layer.outPoint = t;
+}
+
+/* Deletes a template precomp once nothing uses it, and our folder once it is empty. */
+function mfSaasDropSource(src) {
+  var folder;
+  if (!src) { return; }
+  try {
+    if (src.usedIn && src.usedIn.length) { return; }
+    folder = src.parentFolder;
+    src.remove();
+    if (folder && folder.name === MF_TEMPLATES_FOLDER && folder.numItems === 0) { folder.remove(); }
+  } catch (e) { /* left in the project: nothing depends on it */ }
+}
+
+/* What the builder needs to know about the comp it builds for. */
+function mfSaasBuildOptions(comp, args, folder) {
+  var link = null, i, fx;
+  for (i = 1; args.linkBrandRig !== false && !link && i <= comp.numLayers; i++) {
+    if (comp.layer(i).name !== "CONTROLS") { continue; }
+    fx = comp.layer(i).property("ADBE Effect Parade");
+    if (fx && fx.property("Primary Accent")) { link = comp.name; }
+  }
+  return {
+    name: String(args.presetName || args.build.name), fps: comp.frameRate,
+    duration: Math.max(comp.duration, args.build.dur + (Number(args.holdTime) || 0.6) + 0.1),
+    folder: folder || mfFindOrCreateFolder(null, MF_TEMPLATES_FOLDER), link: link,
+    motionBlur: args.motionBlur === true, protect: args.responsiveTime === true, missing: []
+  };
+}
+
+/* Shows where to cut under a transition, and where its sound belongs. */
+function mfSaasMarkers(layer, args) {
+  var marks = layer.property("ADBE Marker"), start = layer.startTime, list = [], i, k, c;
+  if (!marks) { return; }
+  for (k = marks.numKeys; k >= 1; k--) {
+    c = String(marks.keyValue(k).comment);
+    if (c === "Cut here" || mfStartsWith(c, "SFX: ")) { marks.removeKey(k); }
+  }
+  if (args.build.mid != null) { list.push([start + args.build.mid, "Cut here"]); }
+  if (args.includeSFX && args.sfxKind) { list.push([start + (args.build.mid != null ? 0.001 : 0), "SFX: " + String(args.sfxKind)]); }
+  for (i = 0; i < list.length; i++) { marks.setValueAtTime(list[i][0], new AE.MarkerValue(list[i][1])); }
+}
+
+/* The switches a component's own layer gets from its settings; was: the settings they had before, so a switch you flipped by hand stays. */
+function mfSaasSwitches(comp, layer, args, was) {
+  var modes = { normal: "NORMAL", screen: "SCREEN", lighten: "LIGHTEN", multiply: "MULTIPLY", overlay: "OVERLAY" }, mode = args.blendMode || "normal";
+  if (modes[mode] && mode !== ((was && was.blendMode) || "normal")) { layer.blendingMode = AE.BlendingMode[modes[mode]]; }
+  if (was && was.motionBlur && !args.motionBlur) { layer.motionBlur = false; }
+  if (args.motionBlur) { comp.motionBlur = true; }
+}
+
+/* ---------- 3D camera ---------- */
+
+var MF_CAMERA_TAG = "MF_SAAS_CAMERA";
+
+/* A camera with depth of field for 3D layers, unless the comp has one. */
+function mfSaasCamera(comp, args) {
+  var i, cam, set, zoom;
+  if (!args.dofEnabled) { return; }
+  for (i = 1; i <= comp.numLayers; i++) { if (mfIs(comp.layer(i), "CameraLayer")) { return; } }
+  cam = comp.layers.addCamera("MF \u00b7 3D Camera", [comp.width / 2, comp.height / 2]);
+  cam.comment = MF_CAMERA_TAG;
+  set = cam.property("ADBE Camera Options Group");
+  zoom = set.property("ADBE Camera Zoom").value;
+  set.property("ADBE Camera Depth of Field").setValue(1);
+  set.property("ADBE Camera Focus Distance").setValue(zoom);
+  set.property("ADBE Camera Aperture").setValue(Math.round(zoom / 25));
+}
+
+/* Our camera goes with the last template that asked for one. */
+function mfSaasDropCamera(comp) {
+  var all = mfSaasAll(comp), i;
+  for (i = 0; i < all.length; i++) { if (all[i].item.settings && all[i].item.settings.dofEnabled) { return; } }
+  for (i = comp.numLayers; i >= 1; i--) { if (String(comp.layer(i).comment) === MF_CAMERA_TAG && !comp.layer(i).locked) { comp.layer(i).remove(); } }
+}
+
+/* Animates a layer that is already there and records what was written. */
+function mfSaasModify(layer, args) {
+  var items = mfSaasRead(layer), flat = args.threeD === true && !layer.threeDLayer, windows = mfSaasApplyTracks(layer, args);
+  var rec = mfSaasRecord(args, "modifier", "procedural", windows);
+  rec.x = mfSaasPlay(layer, args, windows, rec);
+  if (args.threeD) { rec.threeD = true; }
+  if (flat) { rec.flat = true; }
+  items.push(rec);
+  mfSaasWrite(layer, items);
+  return rec;
+}
+
 /* Creates a component layer, animates it and records it. */
-function mfSaasCreateComponent(comp, args) {
-  var layer;
-  if (args.layerKind === "text") {
+function mfSaasCreateComponent(comp, args, folder) {
+  var layer, start = Math.max(0, Number(args.startTime) || 0), o = null, fit, windows, rec;
+  if (args.build) {
+    o = mfSaasBuildOptions(comp, args, folder);
+    layer = comp.layers.add(mfPartsComp(args.build, o));
+    layer.startTime = start;
+    fit = (Number(args.fit) || 1) * 100;
+    if (fit !== 100) { layer.property("ADBE Transform Group").property("ADBE Scale").setValue([fit, fit]); }
+    mfSaasMarkers(layer, args);
+  } else if (args.layerKind === "text") {
     layer = comp.layers.addText(String(args.headline || args.presetName || "MotionForge"));
   } else {
     layer = comp.layers.addShape();
     mfSaasStyle(layer, args);
   }
   layer.name = MF_SAAS_NAME + (args.presetName || "SaaS Element");
-  layer.inPoint = Math.max(0, Number(args.startTime) || 0);
-  mfSaasApplyTracks(layer, args);
-  mfSaasWrite(layer, [mfSaasRecord(args, "component", "procedural")]);
+  if (!o) { layer.inPoint = start; }
+  windows = mfSaasApplyTracks(layer, args);
+  rec = mfSaasRecord(args, "component", "procedural", windows);
+  rec.x = mfSaasPlay(layer, args, windows, rec);
+  mfSaasSwitches(comp, layer, args, null);
+  mfSaasWrite(layer, [rec]);
+  if (rec.loop) { layer.outPoint = comp.duration; }
+  if (Number(args.endTime) > start) { mfSaasHoldUntil(layer, Number(args.endTime)); }
+  if (args.role === "background") { mfSaasSendBack(comp, layer); }
+  if (o) { args.missingFonts = o.missing; }
+  mfSaasCamera(comp, args);
+  return layer;
+}
+
+/* The part a precomp layer holds: { sig, id, words }, or null for a layer somebody added. */
+function mfPartsTagOf(ly) {
+  var c = String(ly.comment || ""), p;
+  if (!mfStartsWith(c, MF_PART_TAG)) { return null; }
+  p = c.substr(MF_PART_TAG.length).split("|");
+  try { return { sig: p[0], id: decodeURIComponent(p[1] || ""), words: p.length > 2 ? decodeURIComponent(p[2]) : null }; }
+  catch (e) { return null; }
+}
+
+/* Keeps a layer where it was relative to the middle of a precomp that changed size. */
+function mfPartsNudge(ly, dx, dy) {
+  var p = ly.parent ? null : ly.property("ADBE Transform Group").property("ADBE Position"), k, v;
+  function moved(q) { var out = [q[0] + dx, q[1] + dy]; if (q.length > 2) { out.push(q[2]); } return out; }
+  if (!p || p.dimensionsSeparated) { return; }
+  if (!p.numKeys) { p.setValue(moved(p.valueAtTime(0, true))); return; }
+  for (k = 1; k <= p.numKeys; k++) { v = p.keyValue(k); p.setValueAtKey(k, moved(v)); }
+}
+
+/* The words a text layer holds now, before any expression. */
+function mfPartsWordsIn(ly) {
+  var td = ly.property("ADBE Text Properties").property("ADBE Text Document").valueAtTime(0, true);
+  return String(td.text);
+}
+
+/*
+ * Brings a template precomp up to date with a new build. Parts that did not
+ * change are not touched, words typed in After Effects stay unless the panel's
+ * own text for that layer changed, and layers you added yourself are kept.
+ */
+function mfPartsSync(comp, b, o) {
+  var w = mfPartsSize(b.w, b.pad), h = mfPartsSize(b.h, b.pad), dx = (w - comp.width) / 2, dy = (h - comp.height) / 2;
+  var dur = mfPartsLength(b, o), old = [], all = [], i, j, ly, tag, l, was, made, below = null, words, now, changed = 0;
+  if (b.mid != null || comp.duration < dur) { comp.duration = dur; }
+  for (i = 1; i <= comp.numLayers; i++) { all.push(comp.layer(i)); }
+  if (dx || dy) { comp.width = w; comp.height = h; }
+  for (i = 0; i < all.length; i++) {
+    ly = all[i];
+    if (dx || dy) { mfPartsNudge(ly, dx, dy); }
+    ly.outPoint = comp.duration;
+    tag = mfPartsTagOf(ly);
+    if (tag) { tag.layer = ly; old.push(tag); }
+  }
+  for (i = 0; i < b.layers.length; i++) {
+    l = b.layers[i];
+    was = null;
+    for (j = 0; j < old.length && !was; j++) { if (old[j].id === l.id && !old[j].seen) { was = old[j]; } }
+    if (was) { was.seen = true; }
+    if (was && was.sig === l.sig) { made = was.layer; }
+    else {
+      words = null;
+      if (was && l.t === "t" && was.words === l.s) {
+        now = mfPartsWordsIn(was.layer);
+        if (now !== was.words) { words = now; }
+      }
+      made = mfPartsLayer(comp, l, b, o, words);
+      if (was) {
+        made.moveBefore(was.layer);
+        made.enabled = was.layer.enabled;
+        was.layer.remove();
+      } else if (below) { made.moveBefore(below); } else { made.moveToEnd(); }
+      changed++;
+    }
+    if (below && made.index > below.index) { made.moveBefore(below); }
+    below = made;
+  }
+  for (j = 0; j < old.length; j++) { if (!old[j].seen) { old[j].layer.remove(); changed++; } }
+  mfPartsProtect(comp, b, o);
+  return changed;
+}
+
+/* Gives a copied layer a precomp of its own, so editing one leaves the other alone. */
+function mfSaasOwnSource(layer) {
+  var src = mfSaasSource(layer), own;
+  if (!src) { return null; }
+  own = src.duplicate();
+  own.name = src.name;
+  own.comment = src.comment;
+  own.parentFolder = src.parentFolder;
+  layer.replaceSource(own, false);
+  return own;
+}
+
+/* Rebuilds what a component shows. Returns the layer: a bare card from an older version is replaced by a full one. */
+function mfSaasRebuild(comp, layer, rec, args) {
+  var src = mfSaasSource(layer), o = mfSaasBuildOptions(comp, args), sc, made, v, f;
+  if (!src) {
+    made = mfSaasCreateComponent(comp, args);
+    made.moveBefore(layer);
+    made.enabled = layer.enabled;
+    layer.remove();
+    return made;
+  }
+  if (mfSaasUses(src) > 1) { src = mfSaasOwnSource(layer); }
+  mfPartsSync(src, args.build, o);
+  args.missingFonts = o.missing;
+  if (args.build.mid != null) { layer.outPoint = Math.min(comp.duration, layer.startTime + args.build.dur); }
+  f = (Number(args.fit) || 1) / (Number(rec.fit) || 1);
+  sc = layer.property("ADBE Transform Group").property("ADBE Scale");
+  if (Math.abs(f - 1) > 1e-6 && !sc.numKeys) { v = sc.valueAtTime(0, true); sc.setValue([v[0] * f, v[1] * f]); }
   return layer;
 }
 
@@ -867,7 +1682,7 @@ function mfApplySaasPreset(args) {
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   return mfWithUndo("SaaS " + (args.presetName || "Preset"), function (comp) {
-    var created = [], applied = 0, skipped = [], i, layer, targets = [], items, rec, first = null;
+    var created = [], applied = 0, skipped = [], i, layer, targets = [], rec, first = null;
     if (args.mode === "modifier") {
       if (args.targetLayerIndex >= 1 && args.targetLayerIndex <= comp.numLayers) {
         targets.push(comp.layer(args.targetLayerIndex));
@@ -879,22 +1694,20 @@ function mfApplySaasPreset(args) {
         layer = targets[i];
         if (layer.locked) { skipped.push({ name: layer.name, reason: "layer is locked" }); continue; }
         try {
-          mfSaasApplyTracks(layer, args);
-          items = mfSaasRead(layer);
-          rec = mfSaasRecord(args, "modifier", "procedural");
-          items.push(rec);
-          mfSaasWrite(layer, items);
-          if (!first) { first = mfSaasPublic(layer, rec); }
+          rec = mfSaasModify(layer, args);
+          if (!first) { first = { layer: layer, rec: rec }; }
           applied++;
         } catch (el) {
           skipped.push({ name: layer.name, reason: mfErr(el) });
         }
       }
+      if (applied) { mfSaasCamera(comp, args); }
+      if (first) { first = mfSaasPublic(first.layer, first.rec); }
       return { mode: "modifier", applied: applied, skipped: skipped, created: created, instance: first };
     }
     layer = mfSaasCreateComponent(comp, args);
     created.push({ index: layer.index, name: layer.name });
-    return { mode: "component", applied: 1, skipped: skipped, created: created, instance: mfSaasPublic(layer, mfSaasRead(layer)[0]) };
+    return { mode: "component", applied: 1, skipped: skipped, created: created, missingFonts: args.missingFonts || [], instance: mfSaasPublic(layer, mfSaasRead(layer)[0]) };
   });
 }
 
@@ -909,13 +1722,19 @@ function mfRemoveSaasLayer(args) {
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   return mfWithUndo("Remove SaaS Layer", function (comp) {
-    var f, idx, layer, items, i;
+    var f, idx, layer, items, i, src;
     if (args.instanceId) {
       f = mfSaasNeed(comp, args.instanceId);
-      if (f.item.mode === "component") { f.layer.remove(); return { removed: 1, mode: "component" }; }
-      mfSaasClearWindows(f.layer, f.item);
-      f.items.splice(f.at, 1);
+      if (f.item.mode === "component") {
+        src = mfSaasSource(f.layer);
+        f.layer.remove();
+        mfSaasDropSource(src);
+        mfSaasDropCamera(comp);
+        return { removed: 1, mode: "component" };
+      }
+      mfSaasUndoModifier(f.layer, f.items, f.at);
       mfSaasWrite(f.layer, f.items);
+      mfSaasDropCamera(comp);
       return { removed: 1, mode: "modifier" };
     }
     idx = Number(args.layerIndex) || 0;
@@ -924,7 +1743,13 @@ function mfRemoveSaasLayer(args) {
     if (layer.locked) { throw new Error("Layer is locked."); }
     items = mfSaasRead(layer);
     for (i = 0; i < items.length; i++) {
-      if (items[i].mode === "component") { layer.remove(); return { removed: 1, mode: "component" }; }
+      if (items[i].mode === "component") {
+        src = mfSaasSource(layer);
+        layer.remove();
+        mfSaasDropSource(src);
+        mfSaasDropCamera(comp);
+        return { removed: 1, mode: "component" };
+      }
     }
     throw new Error("\"" + layer.name + "\" was not made by MotionForge, so it was left alone");
   });
@@ -946,9 +1771,10 @@ function mfToggleSaasLayer(args) {
 }
 
 /*
- * args: { instanceId, delta: -1 | 1 }. One step up or down the timeline list.
- * Two records on one layer swap places; a component layer moves above or
- * below the next SaaS layer in the stack. A modifier stays on its layer.
+ * args: { instanceId, delta: -1 | 1 }. One step up or down the timeline list,
+ * which starts with the lowest layer. Two records on one layer swap places; a
+ * component layer moves past the next SaaS layer in the stack. A modifier
+ * stays on its layer.
  */
 function mfReorderSaasLayer(args) {
   
@@ -966,7 +1792,7 @@ function mfReorderSaasLayer(args) {
       return { reordered: true };
     }
     if (f.item.mode !== "component") { throw new Error("A modifier stays on \"" + f.layer.name + "\"; move that layer in the Timeline instead"); }
-    if (step < 0) { f.layer.moveBefore(other.layer); } else { f.layer.moveAfter(other.layer); }
+    if (step < 0) { f.layer.moveAfter(other.layer); } else { f.layer.moveBefore(other.layer); }
     return { reordered: true };
   });
 }
@@ -983,6 +1809,7 @@ function mfDuplicateSaasLayer(args) {
     }
     dup = f.layer.duplicate();
     dup.name = f.layer.name + " Copy";
+    mfSaasOwnSource(dup);
     items = mfSaasRead(dup);
     for (i = 0; i < items.length; i++) { items[i].instanceId = mfSaasNewId(); }
     start = Math.max(0, Math.min(comp.duration - 0.5, f.item.startTime + 0.45));
@@ -998,9 +1825,10 @@ function mfDuplicateSaasLayer(args) {
 
 /*
  * args: { instanceId, settings?, startTime?, tracks?, threeD?, motionBlur?,
- *         dimensions?, colors?, borderRadius?, borderWidth?, shadowSoftness?,
- *         layerKind?, headline? }  (the panel's apply payload for this preset)
- * With tracks: the record's old keyframes are replaced by the new ones.
+ *         build?, fit?, dimensions?, colors?, borderRadius?, borderWidth?,
+ *         shadowSoftness?, layerKind?, headline? }  (the panel's apply payload)
+ * With tracks: the record's old keyframes are replaced by the new ones, and
+ * with a build its contents are brought up to date.
  * Without: a component moves to startTime. Settings are always stored.
  */
 function mfUpdateSaasLayer(args) {
@@ -1008,50 +1836,146 @@ function mfUpdateSaasLayer(args) {
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   return mfWithUndo("Update SaaS Layer", function (comp) {
-    var f = mfSaasNeed(comp, args.instanceId), rec = f.item, dur;
-    if (mfIsArray(args.tracks)) {
-      mfSaasClearWindows(f.layer, rec);
-      mfSaasApplyTracks(f.layer, args);
-      rec.windows = mfSaasWindows(args.tracks);
-      dur = mfSaasRecord(args, rec.mode, rec.engineMode);
-      rec.duration = dur.duration;
-      if (args.startTime != null) { rec.startTime = Math.max(0, Number(args.startTime) || 0); }
-      if (rec.mode === "component" && rec.engineMode !== "import-aep") { mfSaasStyle(f.layer, args); }
-    } else if (args.startTime != null && rec.mode === "component") {
-      mfSaasShift(f.layer, [rec], Math.max(0, Number(args.startTime) || 0) - rec.startTime);
-    }
-    if (args.settings && typeof args.settings === "object") {
-      rec.settings = args.settings;
-      if (!mfIsArray(args.tracks) && Number(args.settings.duration) > 0) { rec.duration = Number(args.settings.duration); }
-    }
-    mfSaasWrite(f.layer, f.items);
-    return { updated: 1, instance: mfSaasPublic(f.layer, rec) };
+    var f = mfSaasUpdate(comp, args);
+    mfSaasCamera(comp, args);
+    mfSaasDropCamera(comp);
+    return { updated: 1, missingFonts: args.missingFonts || [], instance: mfSaasPublic(f.layer, f.item) };
   });
 }
 
+function mfSaasUpdate(comp, args) {
+  var f = mfSaasNeed(comp, args.instanceId), rec = f.item, items = f.items, layer = f.layer, start, fresh, was, looped;
+  if (mfIsArray(args.tracks)) {
+    start = args.startTime != null ? Math.max(0, Number(args.startTime) || 0) : rec.startTime;
+    args.startTime = start;
+    looped = rec.loop === true;
+    mfSaasClearWindows(layer, rec, items);
+    if (rec.mode === "component" && rec.engineMode !== "import-aep" && args.build) {
+      was = layer;
+      layer = mfSaasRebuild(comp, layer, rec, args);
+      if (layer !== was) {
+        /* The new layer carries this record's id, so the panel keeps its selection. */
+        fresh = mfSaasRead(layer);
+        fresh[0].instanceId = rec.instanceId;
+        items = fresh;
+        rec = fresh[0];
+      }
+    }
+    if (layer === f.layer) {
+      if (mfSaasSource(layer) && layer.startTime !== start) { layer.startTime = start; }
+      rec.windows = mfSaasApplyTracks(layer, args);
+      rec.x = mfSaasPlay(layer, args, rec.windows, rec);
+      if (rec.loop && !looped) { layer.outPoint = comp.duration; }
+      fresh = mfSaasRecord(args, rec.mode, rec.engineMode, rec.windows);
+      rec.duration = fresh.duration;
+      rec.startTime = start;
+      if (fresh.role) { rec.role = fresh.role; }
+      if (args.build) { rec.fit = fresh.fit; if (fresh.mid != null) { rec.mid = fresh.mid; } mfSaasMarkers(layer, args); }
+      else if (rec.mode === "component" && rec.engineMode !== "import-aep") { mfSaasStyle(layer, args); }
+      if (rec.mode === "component") { mfSaasSwitches(comp, layer, args, rec.settings); }
+    }
+  } else if (args.startTime != null && rec.mode === "component") {
+    mfSaasShift(layer, [rec], Math.max(0, Number(args.startTime) || 0) - rec.startTime);
+  }
+  if (args.settings && typeof args.settings === "object") {
+    rec.settings = args.settings;
+    if (!mfIsArray(args.tracks) && Number(args.settings.duration) > 0) { rec.duration = Number(args.settings.duration); }
+  }
+  mfSaasWrite(layer, items);
+  return { layer: layer, item: rec };
+}
+
+/* Seconds a scene stays before the next one: its length, the hold time from its settings and the gap. */
+function mfSaasTurn(item, gap) {
+  var hold = Number(item.settings && item.settings.holdTime);
+  if (item.fit == null) { return Math.max(0.4, item.duration * 0.65) + gap; }
+  return item.duration + (hold >= 0 ? hold : 0.6) + gap;
+}
+
 /*
- * args: { gap }. Lays the component layers out one after another, in list
- * order, and lengthens the comp if they run past its end. Modifiers stay
- * where they are, because they belong to the layer they animate.
+ * Which cut each transition covers (cut n leads into scene n): the one it sits
+ * on already, otherwise the one at its place in the list, otherwise a free one.
+ * What is left over plays after the last scene.
+ */
+function mfSaasCuts(scenes, over) {
+  var taken = [], n = scenes.length - 1, i, j, t, at;
+  for (i = 0; i < over.length; i++) {
+    t = over[i];
+    t.cut = 0;
+    at = t.item.startTime + (t.item.mid || 0);
+    for (j = 1; j <= n && !t.cut; j++) { if (Math.abs(scenes[j].item.startTime - at) < 0.05) { t.cut = j; taken[j] = t; } }
+  }
+  for (i = 0; i < over.length; i++) {
+    t = over[i];
+    for (j = 0; j < n && !t.cut; j++) {
+      at = (Math.max(1, Math.min(n, t.before)) - 1 + j) % n + 1;
+      if (!taken[at]) { t.cut = at; taken[at] = t; }
+    }
+  }
+  return taken;
+}
+
+function mfSaasMoveTo(e, t) {
+  mfSaasShift(e.layer, [e.item], Math.max(0, t) - e.item.startTime);
+  mfSaasWrite(e.layer, e.items);
+}
+
+/*
+ * args: { gap }. Plays the component layers one after another, in list order,
+ * and lengthens the comp if they run past its end:
+ *   scenes       in turn; each one leaves where the next begins
+ *   transitions  over the cuts between them, above both scenes
+ *   backgrounds  behind the whole run
+ * Modifiers stay where they are, because they belong to the layer they animate.
  */
 function mfAutoSequenceSaas(args) {
   
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   return mfWithUndo("Auto-sequence SaaS Layers", function (comp) {
-    var all = mfSaasAll(comp), gap = Math.max(0.05, Number(args.gap) || 0.35), cursor = 0, n = 0, skipped = [], i, e, target;
+    var all = mfSaasAll(comp), gap = Math.max(0.05, Number(args.gap) || 0.35), cursor = 0;
+    var own = [], scenes = [], over = [], back = [], skipped = [], taken, i, e, tail, top;
     for (i = 0; i < all.length; i++) {
       e = all[i];
       if (e.item.mode !== "component") { skipped.push({ name: e.item.presetName, reason: "modifier stays on its layer" }); continue; }
       if (e.layer.locked) { skipped.push({ name: e.layer.name, reason: "layer is locked" }); continue; }
-      target = Math.round(cursor * 100) / 100;
-      mfSaasShift(e.layer, [e.item], target - e.item.startTime);
-      mfSaasWrite(e.layer, e.items);
-      cursor = target + Math.max(0.4, e.item.duration * 0.65) + gap;
-      n++;
+      own.push(e);
+      if (e.item.role === "background") { back.push(e); }
+      else if (e.item.role === "transition") { e.before = scenes.length; over.push(e); }
+      else { scenes.push(e); }
     }
-    if (n && cursor + 1.5 > comp.duration) { comp.duration = Math.ceil(cursor + 1.5); }
-    return { sequenced: n, duration: comp.duration, skipped: skipped };
+    /* Without two scenes there is no cut to cover: everything takes its turn. */
+    if (scenes.length < 2 && over.length) {
+      scenes = [];
+      for (i = 0; i < own.length; i++) { if (own[i].item.role !== "background") { scenes.push(own[i]); } }
+      over = [];
+    }
+    if (!scenes.length) { scenes = back; back = []; }
+    taken = mfSaasCuts(scenes, over);
+
+    for (i = 0; i < scenes.length; i++) {
+      e = scenes[i];
+      mfSaasMoveTo(e, Math.round(cursor * 100) / 100);
+      cursor = e.item.startTime + mfSaasTurn(e.item, gap) + (taken[i + 1] ? taken[i + 1].item.mid || 0 : 0);
+    }
+    for (i = 0; i < over.length; i++) {
+      e = over[i];
+      if (e.cut) { mfSaasMoveTo(e, scenes[e.cut].item.startTime - (e.item.mid || 0)); }
+      else { mfSaasMoveTo(e, cursor); cursor += e.item.duration; }
+    }
+    if (scenes.length) {
+      tail = scenes[scenes.length - 1].item.fit == null ? 1.5 : 0.5;
+      if (cursor + tail > comp.duration) { comp.duration = Math.ceil(cursor + tail); }
+    }
+    top = scenes.length ? scenes[scenes.length - 1].layer : null;
+    for (i = 0; i < scenes.length; i++) {
+      e = scenes[i];
+      if (e.layer.index < top.index) { top = e.layer; }
+      if (e.item.fit != null && e.item.role !== "transition") { mfSaasHoldUntil(e.layer, i + 1 < scenes.length ? scenes[i + 1].item.startTime : comp.duration); }
+    }
+    for (i = 0; i < over.length; i++) { if (over[i].layer.index > top.index) { over[i].layer.moveBefore(top); } }
+    for (i = 0; i < back.length; i++) { mfSaasMoveTo(back[i], 0); mfSaasHoldUntil(back[i].layer, comp.duration); }
+    return { sequenced: own.length, duration: comp.duration, skipped: skipped };
   });
 }
 
@@ -1061,7 +1985,7 @@ function mfClearSaasLayers(args) {
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   return mfWithUndo("Clear SaaS Layers", function (comp) {
-    var i, j, layer, items, keep, component, removed = 0, skipped = [];
+    var i, j, layer, items, component, removed = 0, skipped = [], src;
     for (i = comp.numLayers; i >= 1; i--) {
       layer = comp.layer(i);
       items = mfSaasRead(layer);
@@ -1069,11 +1993,18 @@ function mfClearSaasLayers(args) {
       if (layer.locked) { skipped.push({ name: layer.name, reason: "layer is locked" }); continue; }
       component = false;
       for (j = 0; j < items.length; j++) { if (items[j].mode === "component") { component = true; } }
-      if (component) { layer.remove(); removed += items.length; continue; }
-      keep = [];
-      for (j = 0; j < items.length; j++) { mfSaasClearWindows(layer, items[j]); removed++; }
-      mfSaasWrite(layer, keep);
+      if (component) {
+        src = mfSaasSource(layer);
+        layer.remove();
+        mfSaasDropSource(src);
+        removed += items.length;
+        continue;
+      }
+      /* Newest first, so the value from before the first one is what stays. */
+      while (items.length) { mfSaasUndoModifier(layer, items, items.length - 1); removed++; }
+      mfSaasWrite(layer, []);
     }
+    mfSaasDropCamera(comp);
     return { cleared: removed > 0, removed: removed, skipped: skipped };
   });
 }
@@ -1124,88 +2055,108 @@ function mfRedo() {
   return mfFail("Use Edit > Redo in After Effects: each MotionForge action is one undo step.");
 }
 
+/* ---------- Whole projects ---------- */
+
+/* The layer whose colours every linked template follows. */
+function mfSaasControls(comp, args) {
+  var ctrl = comp.layers.addNull(), fx = ctrl.property("ADBE Effect Parade"), i, e;
+  var list = [["Primary Accent", args.primaryRgb], ["Secondary Accent", args.secondaryRgb], ["Surface Dark", args.surfaceRgb], ["Surface Light", args.surfaceLightRgb]];
+  ctrl.name = "CONTROLS";
+  ctrl.guideLayer = true;
+  for (i = 0; i < list.length && fx.canAddProperty("ADBE Color Control"); i++) {
+    e = fx.addProperty("ADBE Color Control");
+    e.name = list[i][0];
+    if (list[i][1]) { e.property(1).setValue(list[i][1]); }
+  }
+  return ctrl;
+}
+
+/* Film grain over the whole comp, on one layer you can switch off. */
+function mfSaasGrain(comp, amount) {
+  var ly = comp.layers.addSolid([0.5, 0.5, 0.5], "MF \u00b7 Film Grain", comp.width, comp.height, 1, comp.duration), fx = ly.property("ADBE Effect Parade");
+  ly.adjustmentLayer = true;
+  if (fx.canAddProperty("ADBE Noise2")) { fx.addProperty("ADBE Noise2").property(1).setValue(Math.min(100, amount)); }
+}
+
 /*
- * Builds a complete After Effects SaaS Kit composition & Master Brand Controls
- * rig directly inside After Effects, optionally prompting to save as a .aep file.
+ * Makes a comp from a kit: the CONTROLS layer, a backdrop and every item with
+ * its contents, in a folder of its own. scripts/gen-project-jsx.js copies this
+ * function and all it calls into the project scripts that Export writes.
+ * args: { compName, width, height, fps, duration, bgColor, transparentBg?,
+ *         primaryRgb ..., reduceProject?, saveAepDialog?, grain? (percent),
+ *         markers?: [{ t, duration, comment }],
+ *         items: [apply payloads, each with an optional endTime; a modifier
+ *                 animates the template made just before it] }
  */
-function mfBuildAeProject(args) {
-  var folder, comp, ctrlNull, cFx, ef, bg, items, i, created = [], layer;
-  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
-  args = args || {};
+function mfBuildProject(args) {
+  var folder, parts = null, comp, ctrl, bg, items = args.items || [], i, j, last = null, made = 0, skipped = [], missing = [], font, known;
+  var w = Math.max(320, Math.round(Number(args.width) || 1920)), h = Math.max(320, Math.round(Number(args.height) || 1080));
+  var fps = Math.max(12, Math.min(120, Number(args.fps) || 30)), dur = Math.max(2, Math.min(600, Number(args.duration) || 10)), back = args.bgColor || [0.043, 0.047, 0.063];
   if (!AE.app.project) { AE.app.newProject(); }
-  AE.app.beginUndoGroup("MotionForge Build AE Project");
+  AE.app.beginUndoGroup("MotionForge: build " + String(args.compName || "project"));
   try {
-    var compName = String(args.compName || "MotionForge SaaS Kit");
-    var w = Math.max(320, Math.round(Number(args.width) || 1920));
-    var h = Math.max(320, Math.round(Number(args.height) || 1080));
-    var fps = Math.max(12, Math.min(120, Number(args.fps) || 30));
-    var dur = Math.max(2, Math.min(120, Number(args.duration) || 10));
     folder = AE.app.project.items.addFolder("MotionForge SaaS Kit");
-    comp = AE.app.project.items.addComp(compName, w, h, 1, dur, fps);
+    comp = AE.app.project.items.addComp(String(args.compName || "MotionForge SaaS Kit"), w, h, 1, dur, fps);
     comp.parentFolder = folder;
-    if (args.bgColor) { comp.bgColor = args.bgColor; }
-
-    ctrlNull = comp.layers.addNull();
-    ctrlNull.name = "CONTROLS";
-    ctrlNull.guideLayer = true;
-    cFx = ctrlNull.property("ADBE Effect Parade");
-    if (cFx && cFx.canAddProperty("ADBE Color Control")) {
-      ef = cFx.addProperty("ADBE Color Control"); ef.name = "Primary Accent";
-      if (args.primaryRgb) { ef.property(1).setValue(args.primaryRgb); }
-      ef = cFx.addProperty("ADBE Color Control"); ef.name = "Secondary Accent";
-      if (args.secondaryRgb) { ef.property(1).setValue(args.secondaryRgb); }
-      ef = cFx.addProperty("ADBE Color Control"); ef.name = "Surface Dark";
-      if (args.surfaceRgb) { ef.property(1).setValue(args.surfaceRgb); }
-      ef = cFx.addProperty("ADBE Color Control"); ef.name = "Surface Light";
-      if (args.surfaceLightRgb) { ef.property(1).setValue(args.surfaceLightRgb); }
-      ef = cFx.addProperty("ADBE Color Control"); ef.name = "Text Primary";
-      if (args.textRgb) { ef.property(1).setValue(args.textRgb); }
-      ef = cFx.addProperty("ADBE Color Control"); ef.name = "Muted Text";
-      if (args.mutedRgb) { ef.property(1).setValue(args.mutedRgb); }
-    }
-    if (cFx && cFx.canAddProperty("ADBE Slider Control")) {
-      ef = cFx.addProperty("ADBE Slider Control"); ef.name = "Global Corner Radius";
-      ef.property(1).setValue(Number(args.borderRadius) || 14);
-      ef = cFx.addProperty("ADBE Slider Control"); ef.name = "Theme Mode";
-      ef.property(1).setValue(Number(args.themeModeNum) || 1);
-      ef = cFx.addProperty("ADBE Slider Control"); ef.name = "Animation Speed (%)";
-      ef.property(1).setValue(Number(args.speedPct) || 100);
-    }
-
-    bg = comp.layers.addSolid(args.bgColor || [0.043, 0.047, 0.063], "MF · Studio Backdrop", w, h, 1, dur);
+    comp.bgColor = back;
+    ctrl = mfSaasControls(comp, args);
+    bg = comp.layers.addSolid(back, "MF \u00b7 Studio Backdrop", w, h, 1, dur);
+    bg.moveToEnd();
+    if (args.transparentBg) { bg.guideLayer = true; bg.enabled = false; }
     bg.locked = true;
-
-    items = args.items || [];
     for (i = 0; i < items.length; i++) {
-      layer = mfSaasCreateComponent(comp, items[i]);
-      try { layer.moveBefore(bg); } catch (emv) {}
-      created.push({ index: layer.index, name: layer.name });
+      if (items[i].mode === "modifier") {
+        if (last) { mfSaasModify(last, items[i]); mfSaasCamera(comp, items[i]); made++; }
+        else { skipped.push(String(items[i].presetName)); }
+        continue;
+      }
+      if (items[i].build && !parts) { parts = AE.app.project.items.addFolder(MF_TEMPLATES_FOLDER); parts.parentFolder = folder; }
+      last = mfSaasCreateComponent(comp, items[i], parts);
+      made++;
+      for (j = 0; items[i].missingFonts && j < items[i].missingFonts.length; j++) {
+        font = items[i].missingFonts[j];
+        known = mfIndexOf(missing, font) >= 0;
+        if (!known) { missing.push(font); }
+      }
     }
-    try { ctrlNull.moveToBeginning(); } catch (em2) {}
-    try { comp.openInViewer(); } catch (eov) {}
-    if (args.reduceProject) {
-      try { AE.app.project.reduceProject([comp]); } catch (erd) {}
+    for (i = 0; args.markers && i < args.markers.length; i++) {
+      j = new AE.MarkerValue(String(args.markers[i].comment));
+      j.duration = Math.max(0, Number(args.markers[i].duration) || 0);
+      comp.markerProperty.setValueAtTime(args.markers[i].t, j);
     }
-    if (args.saveAepDialog) {
-      try { AE.app.project.saveWithDialog(); } catch (esv) {}
-    }
-    return mfOk({ built: true, compName: comp.name, width: w, height: h, fps: fps, layers: created.length });
-  } catch (e) {
-    return mfFail(mfErr(e));
+    if (args.grain > 0) { mfSaasGrain(comp, args.grain); }
+    ctrl.moveToBeginning();
+    try { comp.openInViewer(); } catch (e1) {}
+    if (args.reduceProject) { try { AE.app.project.reduceProject([comp]); } catch (e2) {} }
   } finally {
     AE.app.endUndoGroup();
   }
+  if (args.saveAepDialog) { try { AE.app.project.saveWithDialog(); } catch (e3) {} }
+  return { built: true, compName: comp.name, width: w, height: h, fps: fps, layers: made, skipped: skipped, missingFonts: missing };
 }
 
-function mfFindOrCreateFolder(parentFolder, name) {
+function mfBuildAeProject(args) {
+  
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  try { return mfOk(mfBuildProject(args)); } catch (eb) { return mfFail(mfErr(eb)); }
+}
+
+function mfFindFolder(parentFolder, name) {
   var i, it;
   for (i = 1; i <= AE.app.project.numItems; i++) {
     it = AE.app.project.item(i);
-    if (mfIs(it, "FolderItem") && it.name === name && (!parentFolder || it.parentFolder === parentFolder)) {
+    if (mfIs(it, "FolderItem") && it.name === name && (!parentFolder || it.parentFolder === parentFolder || (it.parentFolder && it.parentFolder.id != null && it.parentFolder.id === parentFolder.id))) {
       return it;
     }
   }
-  var created = AE.app.project.items.addFolder(name);
+  return null;
+}
+
+function mfFindOrCreateFolder(parentFolder, name) {
+  var found = mfFindFolder(parentFolder, name), created;
+  if (found) { return found; }
+  created = AE.app.project.items.addFolder(name);
   if (parentFolder) { created.parentFolder = parentFolder; }
   return created;
 }
@@ -1243,23 +2194,14 @@ function mfImportSaasAep(args) {
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   return mfWithUndo("SaaS Kit Import " + (args.presetName || "Template"), function (comp) {
-    var rootAssets = mfFindOrCreateFolder(null, "_SaaS_Kit_Assets");
+    var rootAssets = mfFindFolder(null, "_SaaS_Kit_Assets");
     var tplFolderName = String(args.presetName || args.presetId || "Template");
-    var existingFolder = null;
-    var i, it, masterComp = null;
-    for (i = 1; i <= AE.app.project.numItems; i++) {
-      it = AE.app.project.item(i);
-      if (mfIs(it, "FolderItem") && it.name === tplFolderName && it.parentFolder === rootAssets) {
-        existingFolder = it;
-        break;
-      }
-    }
-    if (existingFolder) {
-      masterComp = mfFindFirstCompInFolder(existingFolder);
-    }
+    var existingFolder = rootAssets ? mfFindFolder(rootAssets, tplFolderName) : null;
+    var masterComp = existingFolder ? mfFindFirstCompInFolder(existingFolder) : null;
     if (!masterComp && args.aepPath) {
       var aepFile = mfFile(String(args.aepPath));
       if (aepFile.exists) {
+        rootAssets = rootAssets || mfFindOrCreateFolder(null, "_SaaS_Kit_Assets");
         var io = new AE.ImportOptions(aepFile);
         if (io.canImportAs(AE.ImportAsType.PROJECT)) { io.importAs = AE.ImportAsType.PROJECT; }
         var imported = AE.app.project.importFile(io);
@@ -1303,17 +2245,19 @@ function mfImportSaasAep(args) {
       applied: 1,
       created: [{ index: fallback.index, name: fallback.name }],
       skipped: [],
+      missingFonts: args.missingFonts || [],
       instance: mfSaasPublic(fallback, mfSaasRead(fallback)[0])
     };
   });
 }
 
 /*
- * Global Brand Kit Controller: one-click sync across every CONTROLS / MF Brand Controls
- * null layer in the entire After Effects project inside a single Undo Group.
+ * args: { primaryRgb ..., updates?: [args of mfUpdateSaasLayer] }
+ * One undo step: sets the colours of every CONTROLS layer in the project, and
+ * brings the templates of the open comp up to date with the new brand.
  */
 function mfApplyBrandKitAll(args) {
-  var updated = 0, i, j, item, layer, fx, ef;
+  var updated = 0, rebuilt = 0, skipped = [], missing = [], i, j, k, item, layer, fx, ef, comp;
   try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
   args = args || {};
   if (!AE.app.project) { return mfFail("Open a project first."); }
@@ -1363,7 +2307,13 @@ function mfApplyBrandKitAll(args) {
         updated++;
       }
     }
-    return mfOk({ updated: updated });
+    comp = mfActiveComp();
+    for (i = 0; comp && args.updates && i < args.updates.length; i++) {
+      k = args.updates[i];
+      try { mfSaasUpdate(comp, k); rebuilt++; } catch (eu) { skipped.push({ name: String(k.presetName || k.instanceId), reason: mfErr(eu) }); }
+      for (j = 0; k.missingFonts && j < k.missingFonts.length; j++) { if (mfIndexOf(missing, k.missingFonts[j]) < 0) { missing.push(k.missingFonts[j]); } }
+    }
+    return mfOk({ updated: updated, rebuilt: rebuilt, skipped: skipped, missingFonts: missing });
   } catch (e) {
     return mfFail(mfErr(e));
   } finally {
@@ -1590,7 +2540,7 @@ function mfAnalyzeProjectColors() {
                     hex: hex,
                     role: /surface/i.test(eff.name) ? "surface" : (/text/i.test(eff.name) ? "text" : "control-accent"),
                     source: eff.matchName === "ADBE Color Control" ? "control-accent" : "effect-fill",
-                    layerName: layer.name + " · " + eff.name,
+                    layerName: layer.name + " \u00b7 " + eff.name,
                     weight: layer.name === "CONTROLS" ? 3.0 : 2.0
                   });
                 }
@@ -1669,7 +2619,7 @@ function mfComposerUpsertMarker(layer, tag, atTime) {
 
 function mfComposerCreateAccent(comp, args) {
   var layer = comp.layers.addShape();
-  layer.name = "MF · " + String(args.presetName || "Accent");
+  layer.name = "MF \u00b7 " + String(args.presetName || "Accent");
   layer.inPoint = comp.time;
   var dur = Math.max(0.35, Number(args.settings && args.settings.durationIn) || 0.65);
   layer.outPoint = Math.min(comp.duration, comp.time + Math.max(2.0, dur * 2.5));
@@ -2458,10 +3408,59 @@ function mfSelfTestSelect(args) {
   }
 }
 
+/* Opacity, position from the middle, scale and rotation at t, from a transform group's four properties. */
+function mfSelfTestRow(xf, names, t, cx, cy) {
+  var p = xf.property(names[1]).valueAtTime(t, false), s = xf.property(names[2]).valueAtTime(t, false);
+  return [xf.property(names[0]).valueAtTime(t, false), p[0] - cx, p[1] - cy, s[0], xf.property(names[3]).valueAtTime(t, false)];
+}
+
+/*
+ * args: { instanceId, times: [s] }. What a template's layers show at these
+ * times, for the self-test to compare with the panel's preview: per time the
+ * rows look() in core/saas-parts.js describes. Layers MotionForge did not
+ * build are left out.
+ */
+function mfSelfTestParts(args) {
+  var comp, f, src, out = [], i, j, k, ly, root, rows, times;
+  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
+  args = args || {};
+  comp = mfActiveComp();
+  if (!comp) { return mfFail("Open a composition first."); }
+  try {
+    f = mfSaasFind(comp, String(args.instanceId || ""));
+    src = f ? mfSaasSource(f.layer) : null;
+    if (!src) { return mfFail("That template has no contents of its own."); }
+    times = args.times || [0];
+    for (j = 0; j < times.length; j++) {
+      rows = [];
+      for (i = 1; i <= src.numLayers; i++) {
+        ly = src.layer(i);
+        if (!mfPartsTagOf(ly)) { continue; }
+        if (mfIs(ly, "TextLayer")) {
+          rows.push({
+            n: ly.name, v: [mfSelfTestRow(ly.property("ADBE Transform Group"), ["ADBE Opacity", "ADBE Position", "ADBE Scale", "ADBE Rotate Z"], times[j], src.width / 2, src.height / 2)],
+            w: String(ly.property("ADBE Text Properties").property("ADBE Text Document").valueAtTime(times[j], false).text)
+          });
+          continue;
+        }
+        root = ly.property("ADBE Root Vectors Group");
+        rows.push({ n: ly.name, v: [] });
+        for (k = 1; root && k <= root.numProperties; k++) {
+          rows[rows.length - 1].v.push(mfSelfTestRow(root.property(k).property("ADBE Vector Transform Group"), ["ADBE Vector Group Opacity", "ADBE Vector Position", "ADBE Vector Scale", "ADBE Vector Rotation"], times[j], 0, 0));
+        }
+      }
+      out.push(rows);
+    }
+    return mfOk({ comp: src.name, looks: out });
+  } catch (e2) {
+    return mfFail("Reading the template back stopped: " + mfErr(e2));
+  }
+}
+
 /*
  * Removes the self-test comp and what the test made after it: comps whose
- * names start with "MF" or "MotionForge", unused footage (solids) and empty
- * folders. Nothing that existed before the test is touched.
+ * names start with "MF" or "MotionForge", template contents, unused footage
+ * (solids) and empty folders. Nothing that existed before the test is touched.
  */
 function mfSelfTestCleanup(args) {
   
@@ -2483,22 +3482,22 @@ function mfSelfTestCleanup(args) {
       item = AE.app.project.item(i);
       if (item.id <= startId) { continue; }
       if (mfIs(item, "CompItem")) {
-        if (item.name.substr(0, 2) === "MF" || item.name.substr(0, 11) === "MotionForge") { doomed.push(item); }
+        if (item.name.substr(0, 2) === "MF" || item.name.substr(0, 11) === "MotionForge" || mfStartsWith(String(item.comment || ""), MF_PARTS_TAG)) { doomed.push(item); }
       } else if (!(mfIs(item, "FolderItem"))) {
         if (!item.usedIn || item.usedIn.length === 0) { doomed.push(item); }
       }
     }
     for (i = 0; i < doomed.length; i++) { try { doomed[i].remove(); removed++; } catch (er) {} }
-    for (i = AE.app.project.numItems; i >= 1; i--) {
-      item = AE.app.project.item(i);
-      if (item.id > startId && mfIs(item, "FolderItem") && item.numItems === 0) { try { item.remove(); removed++; } catch (ef) {} }
-    }
-    /* Solids the test comps used are unused only once those comps are gone. */
+    /* Solids the test comps used are unused only once those comps are gone, and their folder empty only after that. */
     for (i = AE.app.project.numItems; i >= 1; i--) {
       item = AE.app.project.item(i);
       if (item.id > startId && !(mfIs(item, "CompItem")) && !(mfIs(item, "FolderItem")) && item.usedIn && item.usedIn.length === 0) {
         try { item.remove(); removed++; } catch (es) {}
       }
+    }
+    for (i = AE.app.project.numItems; i >= 1; i--) {
+      item = AE.app.project.item(i);
+      if (item.id > startId && mfIs(item, "FolderItem") && item.numItems === 0) { try { item.remove(); removed++; } catch (ef) {} }
     }
   } catch (e2) {
     AE.app.endUndoGroup();
@@ -2546,6 +3545,7 @@ module.exports = {
   mfLtRename: mfLtRename,
   mfSelfTestSetup: mfSelfTestSetup,
   mfSelfTestSelect: mfSelfTestSelect,
+  mfSelfTestParts: mfSelfTestParts,
   mfSelfTestCleanup: mfSelfTestCleanup,
   _VERSION: MF_HOST_VERSION
 };

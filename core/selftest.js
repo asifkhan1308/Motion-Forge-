@@ -26,6 +26,21 @@
   function check(cond, msg) { if (!cond) { throw new Error(msg); } }
   function near(a, b, tol) { return Math.abs(a - b) <= (tol || 1e-3); }
 
+  /* Compares what After Effects shows (now) with what the panel draws (want), see look() in core/saas-parts.js. */
+  function sameLook(name, want, now, t) {
+    var what = ["opacity", "x", "y", "scale", "rotation"], slack = [0.8, 0.6, 0.6, 0.6, 0.4], when = " at " + (Math.round(t * 100) / 100) + " s";
+    check(now.length === want.length, name + " has " + now.length + " layers, expected " + want.length);
+    want.forEach(function (w, i) {
+      var n = now[i], who = name + " > " + w.n;
+      check(n.n === w.n, name + ": layer " + (i + 1) + " is \"" + n.n + "\", expected \"" + w.n + "\"");
+      check(n.v.length === w.v.length, who + " has " + n.v.length + " groups, expected " + w.v.length);
+      if (w.w != null) { check(n.w === w.w, who + " says \"" + n.w + "\"" + when + ", expected \"" + w.w + "\""); }
+      w.v.forEach(function (row, g) {
+        row.forEach(function (v, j) { check(near(v, n.v[g][j], slack[j]), who + ": " + what[j] + " is " + Math.round(n.v[g][j] * 100) / 100 + when + ", expected " + Math.round(v * 100) / 100); });
+      });
+    });
+  }
+
   /* The steps, in order. Each returns a short detail string, or throws with the reason it failed. */
   function steps(d) {
     var st = {};
@@ -188,15 +203,16 @@
       } },
       { id: "saas", name: "SaaS Kit: drop, edit, duplicate, remove", run: function () {
         var S = d.saas, preset = S.PRESETS.filter(function (p) { return p.type === "component"; })[0];
-        var settings = S.defaultSettings(preset, S.defaultBrandTheme()), inst;
-        return sel({}).then(function () {
-          return d.call("mfApplySaasPreset", S.buildApplyPayload(preset, settings, { mode: "component", startTime: 0 }));
+        var settings = S.defaultSettings(preset, S.defaultBrandTheme()), inst, comp;
+        return sel({}).then(function (s) {
+          comp = s.comp;
+          return d.call("mfApplySaasPreset", S.buildApplyPayload(preset, settings, { mode: "component", startTime: 0, comp: comp }));
         }).then(function (r) {
           check(r.instance && r.instance.instanceId, "no instance came back");
           inst = r.instance;
           var next = JSON.parse(JSON.stringify(settings));
           next.delay = 0.3;
-          var args = S.buildApplyPayload(preset, next, { mode: "component", startTime: 0 });
+          var args = S.buildApplyPayload(preset, next, { mode: "component", startTime: 0, comp: comp });
           args.instanceId = inst.instanceId;
           args.settings = next;
           return d.call("mfUpdateSaasLayer", args);
@@ -211,6 +227,29 @@
         }).then(function () { return d.call("mfClearSaasLayers"); }).then(function () { return d.call("mfGetSelection"); }).then(function (s) {
           check((s.saasLayers || []).length === 0, (s.saasLayers || []).length + " SaaS layers left after Clear");
           return preset.name + ": dropped, edited, duplicated, sequenced, removed";
+        });
+      } },
+      { id: "saas-contents", name: "SaaS Kit: contents match the preview", run: function () {
+        /* Between them: words that type and count, lines that draw, wipes, springs, a full frame and a loop. */
+        var ids = ["ui-browser-pop", "data-kpi-counter", "type-typewriter", "tr-glass-wipe", "bg-mesh-aura"], comp, layers = 0, missing = {}, i = 0;
+        function next() {
+          if (i >= ids.length) { return null; }
+          var S = d.saas, preset = S.getPreset(ids[i++]);
+          var args = S.buildApplyPayload(preset, S.defaultSettings(preset, S.defaultBrandTheme()), { mode: "component", startTime: 0, comp: comp }), id, times;
+          times = [0.12, 0.45, 0.8].map(function (u) { return u * args.build.dur; });
+          return d.call("mfApplySaasPreset", args).then(function (r) {
+            (r.missingFonts || []).forEach(function (f) { missing[f] = 1; });
+            id = r.instance.instanceId;
+            return d.call("mfSelfTestParts", { instanceId: id, times: times });
+          }).then(function (r) {
+            times.forEach(function (t, n) { sameLook(preset.name, S.parts.look(args.build, t), r.looks[n], t); });
+            layers += args.build.layers.length;
+            return d.call("mfRemoveSaasLayer", { instanceId: id });
+          }).then(next);
+        }
+        return sel({}).then(function (s) { comp = s.comp; return next(); }).then(function () {
+          var fonts = Object.keys(missing);
+          return layers + " layers in " + ids.length + " templates move like their previews" + (fonts.length ? "; fonts not installed here: " + fonts.join(", ") : "");
         });
       } },
       { id: "composer", name: "Composer: apply and remove", run: function () {
