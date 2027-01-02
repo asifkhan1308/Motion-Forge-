@@ -100,6 +100,6 @@
   return {
     normalizeKey: normalizeKey, verifyRequest: verifyRequest, interpret: interpret, state: state,
     afterCheck: afterCheck, needsCheck: needsCheck, tabLocked: tabLocked, featureLocked: featureLocked,
-    presetLocked: presetLocked, GUMROAD_VERIFY: GUMROAD_VERIFY, DAY: DAY
+    presetLocked: presetLocked, DAY: DAY
   };
 });

@@ -8,10 +8,9 @@
   "use strict";
 
   var D = P.define, E = P.EASE;
+  var sum = P.sum;
 
   function vals(rows) { return rows.map(function (r) { return Number(r.value) || 0; }); }
-  function names(rows) { return rows.map(function (r) { return r.label; }); }
-  function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
   function top(a) { return Math.max.apply(null, a.concat(1e-6)); }
   /* A round top for a scale at or above v, and how many even steps to cut it into. */
   function scale(v) {

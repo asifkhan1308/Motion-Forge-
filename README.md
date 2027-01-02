@@ -1,4 +1,4 @@
-# MotionForge 0.4.0
+# MotionForge 0.4.1
 
 ## Start here
 
@@ -198,6 +198,7 @@ SaaS Kit timeline (CEP panel, then UXP):
 CSXS/manifest.xml      CEP panel for After Effects 22.0+ (AEFT)
 manifest.json          UXP plugin for After Effects 26.0+ (draft)
 core/                  pure JavaScript, no After Effects calls
+  safe.js              checks what comes in from files; makes text safe inside a script
   spring.js            closed-form damped spring + keyframe chaining
   easing.js            cubic Bezier, curve presets, conversion to AE ease
   sequence.js          seeded random and stagger timing (used by the Sequence studio next)
@@ -208,8 +209,12 @@ host/hostscript.jsx    the only code that touches the project (ExtendScript, ES3
 host/aehost.js         GENERATED from hostscript.jsx for UXP (npm run gen:uxp); do not edit
 panel/                 UI shell and studios (Springs, Curves, Layers, Library, …)
   js/host.js           MF.host: the one bridge studios use; picks a backend at load
+  js/util.js           saved settings, clipboard, timecode, form posts: shared by every tab
+  fonts/               the three typefaces, with their licenses
   js/backends/         cep.js, uxp.js, preview.js: everything runtime-specific
 test/                  automated tests: npm install && npm test
+test/browser/          the main user flows in real Chrome: npm run test:browser
+server.js              npm run dev: the panel in a browser at http://127.0.0.1:3000/panel/
 scripts/build.js       npm run build -> clean dist/ ready for ZXP signing or UXP packaging
 scripts/gen-aehost.js  writes host/aehost.js from host/hostscript.jsx
 ```
@@ -239,7 +244,8 @@ the same folder in UXP Developer Tool and use **Package** to make a `.ccx`.
 
 Every push and pull request runs `.github/workflows/ci.yml` on GitHub:
 
-- **Tests and release zip** (Linux): `npm test`, then the build; the zip is
+- **Tests and release zip** (Linux): `npm test`, the main user flows in Chrome,
+  then the build; the zip is
   saved as the `MotionForge-zip` artifact of the run.
 - **Windows installer and signed .zxp**: unzips the release, runs
   `install-windows.ps1` in Windows PowerShell 5.1, checks the files and the
@@ -259,6 +265,26 @@ exists so the Gumroad check asks about your real product. The double-click
 installers stay the recommended route: Adobe notes that signed `.zxp` files
 can open blank in some 2025 apps unless unsigned extensions are allowed, which
 the installers do.
+
+## Changes in 0.4.1
+
+A clean-up, security and speed release. No feature was added or removed.
+
+- **Safer sharing.** Preset, expression and template files from other people are
+  checked field by field when you import them, and again when the panel loads
+  what it saved. A name inside a shared Composer pack could run its own code in
+  the exported `.jsx`; that is fixed, along with files that could stop a tab
+  from opening.
+- **Opens at once, also offline.** The fonts ship with the panel (SIL Open Font
+  License, `panel/fonts/`), so nothing is loaded from the internet. The only
+  address the panel contacts is Gumroad's license check.
+- **Less work in the background.** Paused previews are no longer redrawn, the
+  template list and search are faster, and the panel no longer queues up
+  selection checks while After Effects is busy.
+- **Copy buttons tell the truth.** Some said "Copied" when the clipboard was not
+  available; now they fall back to another way or say so.
+- **Fewer permissions.** The CEP panel no longer mixes Node into the page
+  (`--mixed-context`), and a content security policy allows its own files only.
 
 ## Changes in 0.4.0
 
@@ -358,7 +384,7 @@ the installers do.
   signed. The build checks that the installer files are plain ASCII with CRLF
   line endings, as Windows PowerShell 5.1 and `cmd.exe` need.
 
-## Known limits in 0.4.0
+## Known limits in 0.4.1
 
 - A spring moves Position in a straight line between keyframes; curved motion
   paths are ignored while the rig is on.

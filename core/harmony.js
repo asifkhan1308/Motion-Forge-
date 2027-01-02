@@ -789,22 +789,12 @@
   }
 
   return {
-    HARMONY_SPECS: HARMONY_SPECS,
     normalizeHex: normalizeHex,
-    hexToRgb: hexToRgb,
-    rgbToHex: rgbToHex,
     hexToAeRgb: hexToAeRgb,
-    rgbToHsl: rgbToHsl,
-    hslToRgb: hslToRgb,
-    hexToHsl: hexToHsl,
-    hslToHex: hslToHex,
-    rgbToLab: rgbToLab,
     deltaE: deltaE,
-    relativeLuminance: relativeLuminance,
     contrastRatio: contrastRatio,
     wcagGrade: wcagGrade,
     ensureContrast: ensureContrast,
-    bestInkFor: bestInkFor,
     simulateColorBlindness: simulateColorBlindness,
     auditPalette: auditPalette,
     analyzeProjectColors: analyzeProjectColors,

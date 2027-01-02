@@ -71,5 +71,5 @@
     return out;
   }
 
-  return { newName: newName, renamePlan: renamePlan, sequenceStarts: sequenceStarts };
+  return { renamePlan: renamePlan, sequenceStarts: sequenceStarts };
 });

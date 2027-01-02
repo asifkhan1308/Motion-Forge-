@@ -10,11 +10,9 @@
   "use strict";
 
   var A = P.add, E = P.EASE;
+  var num = P.num, lim = P.lim, unit = P.unit;
 
-  function num(v, d) { v = Number(v); return isNaN(v) ? d : v; }
-  function lim(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   function rnd(i) { var x = Math.sin(i * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); }
-  function unit(w, h) { return Math.min(w, h) / 1080; }
   function speed(c) { return Math.max(0.2, num(c.driftSpeed, 1)); }
   /* The coloured floor, left out when the panel's Transparent switch is on. */
   function base(k, w, h) { if (!k.set.transparentBg) { k.g("Backdrop", null, function () { k.box(-4, -4, w + 8, h + 8, { f: "bg", rr: 0 }); }); } }

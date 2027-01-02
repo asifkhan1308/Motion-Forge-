@@ -7,33 +7,13 @@
  */
 (function (MF) {
   "use strict";
-  var el = MF.ui.el;
+  var el = MF.ui.el, readJson = MF.util.readJson, writeJson = MF.util.writeJson, formatTimecode = MF.util.timecode;
 
   var FAV_KEY = "motionforge.saas.favorites.v2";
   var RECENT_KEY = "motionforge.saas.recent.v2";
   var CUSTOM_KEY = "motionforge.saas.custom.v2";
   var BRAND_KEY = "motionforge.saas.brand.v2";
   var VIEW_KEY = "motionforge.saas.viewmode.v1";
-
-  function readJson(key, fallback) {
-    try { var raw = window.localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
-    catch (e) { return fallback; }
-  }
-  function writeJson(key, val) {
-    try { window.localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* ignore */ }
-  }
-
-  function formatTimecode(sec, fps) {
-    fps = fps || 30;
-    sec = Math.max(0, Number(sec) || 0);
-    var totalFrames = Math.round(sec * fps);
-    var f = totalFrames % Math.round(fps);
-    var totalSec = Math.floor(totalFrames / Math.round(fps));
-    var s = totalSec % 60;
-    var m = Math.floor(totalSec / 60);
-    var pad = function (n) { return n < 10 ? "0" + n : String(n); };
-    return pad(m) + ":" + pad(s) + ":" + pad(f);
-  }
 
   function snapTime(comp, selectedLayer, mode) {
     var t = (comp && typeof comp.time === "number") ? comp.time : 0;
@@ -53,7 +33,8 @@
     var P = MF.saasPreview;
     var AE = MF.aeExport;
 
-    var customPresets = readJson(CUSTOM_KEY, []);
+    /* Checked again on load: a list saved by an older version may hold a template that would break the tab. */
+    var customPresets = readJson(CUSTOM_KEY, []).map(function (p) { return S.importPreset(p).preset; }).filter(Boolean);
     var favorites = readJson(FAV_KEY, {
       "ui-browser-pop": true,
       "micro-cursor-click": true,
@@ -61,8 +42,8 @@
       "ai-prompt-submit": true,
       "cta-pricing-tiers": true
     });
-    var recents = readJson(RECENT_KEY, []);
-    var brand = Object.assign({}, S.defaultBrandTheme(), readJson(BRAND_KEY, {}));
+    var recents = readJson(RECENT_KEY, []).filter(function (id) { return typeof id === "string"; });
+    var brand = S.importBrand(readJson(BRAND_KEY, {}));
     var activeBrandId = brand.id || "linear-obsidian";
 
     var state = {
@@ -283,10 +264,7 @@
 
     function copyAeScript() {
       var kit = kitOf(null);
-      if (!navigator.clipboard || !navigator.clipboard.writeText) { MF.ui.toast("The clipboard is not available here. Save the script instead.", "warn"); return; }
-      navigator.clipboard.writeText(AE.generateAeProjectScript(kit)).then(function () {
-        MF.ui.toast("Copied the project script (" + plural(kit.items.length, "layer") + ")." + leftOutNote(kit), "ok");
-      }).catch(function () { MF.ui.toast("The clipboard is not available here. Save the script instead.", "warn"); });
+      MF.ui.copy(AE.generateAeProjectScript(kit), "Copied the project script (" + plural(kit.items.length, "layer") + ")." + leftOutNote(kit), "Save the script instead.");
     }
 
     /* ---------- Apply / Drop / Timeline Actions ---------- */
@@ -440,12 +418,17 @@
 
     /* ---------- Top Toolbar: Search, Type Filter, Sort, Grid/List Toggle ---------- */
 
+    var searchTimer = null;
     var searchInput = el("input", {
       type: "search",
       class: "saas-search",
       placeholder: "Search " + allPresets().length + " templates: pricing, chat, chart, phone, caption…",
       "aria-label": "Search SaaS templates",
-      oninput: function () { state.query = searchInput.value; renderListOrGrid(); }
+      /* Waits for a pause in typing: the library is rebuilt once per word, not once per letter. */
+      oninput: function () {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(function () { state.query = searchInput.value; renderListOrGrid(); }, 140);
+      }
     });
 
     var typeTabs = el("div", { class: "saas-seg", role: "group", "aria-label": "Filter by animation type" });
@@ -498,13 +481,13 @@
         MF.host.fs.openDialog({ title: "Import SaaS Preset JSON", extensions: ["json"] }).then(function (r) {
           if (!r || !r.text) { return; }
           try {
-            var parsed = JSON.parse(r.text);
+            var parsed = MF.safe.parse(r.text);
             var incoming = Array.isArray(parsed) ? parsed : [parsed];
             var added = 0, errs = [];
             incoming.forEach(function (item) {
-              var v = S.validatePreset(item);
+              var v = S.importPreset(item);
               if (!v.ok) { errs.push(v.errors[0]); return; }
-              customPresets = customPresets.filter(function (x) { return x.id !== item.id; }).concat([item]);
+              customPresets = customPresets.filter(function (x) { return x.id !== v.preset.id; }).concat([v.preset]);
               added++;
             });
             writeJson(CUSTOM_KEY, customPresets);
@@ -514,7 +497,7 @@
             } else {
               MF.ui.toast(errs[0] || "No valid presets found.", "bad");
             }
-          } catch (err) { MF.ui.toast("Invalid JSON: " + err.message, "bad"); }
+          } catch (err) { MF.ui.toast(err.message, "bad"); }
         });
       }
     }, ["Import"]);
@@ -691,9 +674,14 @@
 
     /* "Browser bar, Sidebar, 5 Roadmap rows": the parts of a template in a few words. */
     function partNames(d) { return d.inside.map(function (p) { return p.count > 1 ? p.count + " × " + p.name : p.name; }); }
+    /* Kept per template: working it out takes longer than drawing the row. */
+    var insideTexts = new WeakMap();
     function insideText(preset) {
-      var d = S.details(preset);
-      return d.inside.length ? partNames(d).join(", ") : (d.animates.length ? "Moves " + d.animates.join(", ").toLowerCase() : "A card with the template's name");
+      if (!insideTexts.has(preset)) {
+        var d = S.details(preset);
+        insideTexts.set(preset, d.inside.length ? partNames(d).join(", ") : (d.animates.length ? "Moves " + d.animates.join(", ").toLowerCase() : "A card with the template's name"));
+      }
+      return insideTexts.get(preset);
     }
 
     function renderListOrGrid() {
@@ -1146,12 +1134,282 @@
       c.lineWidth = 2; c.stroke();
     }
 
+    /* Inspector tab: when it plays and for how long. */
+    function timingTab(body, preset, st, changed) {
+      var fps = currentComp().fps || 30;
+      var unitBtn = el("button", {
+        type: "button", class: "saas-unit-btn",
+        onclick: function () { state.durationUnit = state.durationUnit === "s" ? "frames" : "s"; renderInspector(); }
+      }, [state.durationUnit === "s" ? "s → fr" : "fr → s"]);
+
+      var durSlider = state.durationUnit === "frames"
+        ? MF.ui.slider({
+            id: "saas-dur", label: "Duration", min: 6, max: Math.round(5 * fps), step: 1, decimals: 0, unit: "f",
+            value: Math.round(st.duration * fps),
+            onInput: function (v) { st.duration = MF.ui.round(v / fps, 3); changed(); }
+          })
+        : MF.ui.slider({
+            id: "saas-dur", label: "Duration", min: 0.15, max: 5, step: 0.05, decimals: 2, unit: "s",
+            value: st.duration,
+            onInput: function (v) { st.duration = v; changed(); }
+          });
+
+      var dirSeg = el("div", { class: "saas-seg" }, ["in", "out", "in-out"].map(function (d) {
+        return el("button", {
+          type: "button", class: "saas-seg-btn", "aria-pressed": String(st.speedDirection === d),
+          onclick: function () { st.speedDirection = d; renderInspector(); changed(); }
+        }, [d === "in" ? "In" : (d === "out" ? "Out" : "In + Out")]);
+      }));
+
+      var loopSeg = el("div", { class: "saas-seg" }, [
+        { id: "none", l: "Once" }, { id: "loop", l: "Loop" }, { id: "ping-pong", l: "Ping-Pong" }
+      ].map(function (lm) {
+        return el("button", {
+          type: "button", class: "saas-seg-btn", "aria-pressed": String((st.loopMode || (st.loop ? "loop" : "none")) === lm.id),
+          onclick: function () {
+            st.loopMode = lm.id;
+            st.loop = lm.id !== "none";
+            renderInspector(); changed();
+          }
+        }, [lm.l]);
+      }));
+
+      body.appendChild(el("div", { class: "saas-insp-group-head" }, [el("span", { text: "Timing & Playback" }), unitBtn]));
+      body.appendChild(durSlider);
+      body.appendChild(MF.ui.slider({
+        id: "saas-delay", label: "Delay", min: 0, max: 4, step: 0.05, decimals: 2, unit: "s",
+        value: st.delay || 0, onInput: function (v) { st.delay = v; changed(); }
+      }));
+      body.appendChild(MF.ui.slider({
+        id: "saas-hold", label: "Hold time", min: 0.1, max: 3, step: 0.05, decimals: 2, unit: "s",
+        value: st.holdTime != null ? st.holdTime : 0.6, onInput: function (v) { st.holdTime = v; changed(); }
+      }));
+      body.appendChild(MF.ui.slider({
+        id: "saas-speed", label: "Speed", min: 25, max: 250, step: 5, decimals: 0, unit: "%",
+        value: st.speedPct != null ? st.speedPct : 100, onInput: function (v) { st.speedPct = v; changed(); }
+      }));
+      body.appendChild(el("div", { class: "saas-field-row" }, [el("span", { class: "saas-field-lbl", text: "Direction" }), dirSeg]));
+      body.appendChild(el("div", { class: "saas-field-row" }, [el("span", { class: "saas-field-lbl", text: "Loop mode" }), loopSeg]));
+      var rtChk = el("input", { type: "checkbox", checked: st.responsiveTime !== false, onchange: function () { st.responsiveTime = rtChk.checked; changed(); } });
+      body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [rtChk, "Keep the entrance at full speed when the layer is stretched"]));
+    }
+
+    /* Inspector tab: how it moves. Returns the curve picture. */
+    function motionTab(body, preset, st, changed) {
+      var curveCanvas = el("canvas", { class: "saas-mini-curve", "aria-label": "Easing curve preview" });
+      var easeSel = el("select", {
+        class: "saas-select", "aria-label": "Easing profile",
+        onchange: function () {
+          st.easingProfile = easeSel.value;
+          var prof = S.EASING_PROFILES.filter(function (x) { return x.id === easeSel.value; })[0];
+          if (prof && prof.id !== "custom") { st.curve = prof.curve.slice(); }
+          renderInspector(); changed();
+        }
+      }, S.EASING_PROFILES.map(function (ep) { return el("option", { value: ep.id, text: ep.label }); }));
+      easeSel.value = st.easingProfile || "smooth-ease";
+
+      body.appendChild(curveCanvas);
+      body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "Curve" }), easeSel]));
+
+      if (st.easingProfile === "custom") {
+        var bezFields = ["x1", "y1", "x2", "y2"].map(function (n, idx) {
+          var inp = el("input", {
+            class: "num", type: "text", inputmode: "decimal", value: String(MF.ui.round(st.curve[idx], 2)),
+            onchange: function () {
+              var v = parseFloat(inp.value);
+              if (!isFinite(v)) { return; }
+              st.curve[idx] = idx % 2 === 0 ? Math.min(1, Math.max(0, v)) : Math.min(2.5, Math.max(-1.5, v));
+              changed();
+            }
+          });
+          return el("div", {}, [el("label", { text: n }), inp]);
+        });
+        body.appendChild(el("div", { class: "curve-fields" }, bezFields));
+      }
+
+      body.appendChild(MF.ui.slider({ id: "saas-ov", label: "Overshoot", min: 0, max: 10, step: 0.5, decimals: 1, unit: "%", value: st.overshoot || 0,
+        onInput: function (v) { st.overshoot = v; changed(); } }));
+      body.appendChild(MF.ui.slider({ id: "saas-int", label: "Intensity", min: 0.25, max: 2.5, step: 0.05, decimals: 2, unit: "x", value: st.intensity || 1,
+        onInput: function (v) { st.intensity = v; changed(); } }));
+      if (st.easingProfile === "snappy-spring" || st.easingProfile === "bouncy" || st.easingProfile === "elastic-pop") {
+        body.appendChild(MF.ui.slider({ id: "saas-mass", label: "Spring Mass", min: 0.4, max: 3, step: 0.1, decimals: 1, unit: "", value: st.springMass || 1,
+          onInput: function (v) { st.springMass = v; changed(); } }));
+      }
+
+      /* How far apart the items of a list come in: the template's own control, or a percentage of its design. */
+      var ownStagger = (preset.controls || []).filter(function (k) { return k.key === "stagger"; })[0], staggers = S.details(preset, st).staggers;
+      if (ownStagger) {
+        body.appendChild(MF.ui.slider({ id: "saas-stag", label: ownStagger.label, min: ownStagger.min, max: ownStagger.max, step: ownStagger.step, decimals: 2, unit: ownStagger.unit || "",
+          value: Number(st.controls.stagger != null ? st.controls.stagger : ownStagger.default), onInput: function (v) { st.controls.stagger = v; changed(); } }));
+      } else if (staggers) {
+        body.appendChild(MF.ui.slider({ id: "saas-stag", label: "Stagger", min: 0, max: 250, step: 10, decimals: 0, unit: "%",
+          value: st.staggerPct != null ? st.staggerPct : 100, onInput: function (v) { st.staggerPct = v; changed(); } }));
+      }
+      if (staggers) {
+        var ordSel = el("select", {
+          class: "saas-select", "aria-label": "Stagger order",
+          onchange: function () { st.staggerOrder = ordSel.value; changed(); }
+        }, [["forward", "First to last"], ["reverse", "Last to first"], ["center", "From the middle"], ["random", "Random"]].map(function (o) { return el("option", { value: o[0], text: o[1] }); }));
+        ordSel.value = st.staggerOrder || "forward";
+        body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "Stagger order" }), ordSel]));
+      }
+
+      var antChk = el("input", { type: "checkbox", checked: !!st.anticipation, onchange: function () { st.anticipation = antChk.checked; changed(); } });
+      body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [antChk, "Dip back a little before it moves"]));
+      return curveCanvas;
+    }
+
+    /* Inspector tab: tilt, corners, shadow, blending. */
+    function styleTab(body, preset, st, changed) {
+      /* Some templates have a control of their own for tilt and corners: this is that control. */
+      var styleTo = function (key, v) {
+        if (st.controls && key in st.controls) { S.setControl(st, key, v); } else { st[key] = v; }
+        changed();
+      };
+      body.appendChild(MF.ui.slider({ id: "saas-tx", label: "Pitch (X)", min: -35, max: 35, step: 1, decimals: 0, unit: "°", value: st.tiltX || 0,
+        onInput: function (v) { styleTo("tiltX", v); } }));
+      body.appendChild(MF.ui.slider({ id: "saas-ty", label: "Yaw (Y)", min: -35, max: 35, step: 1, decimals: 0, unit: "°", value: st.tiltY || 0,
+        onInput: function (v) { styleTo("tiltY", v); } }));
+      body.appendChild(MF.ui.slider({ id: "saas-rz", label: "Rotate Z", min: -30, max: 30, step: 1, decimals: 0, unit: "°", value: st.rotateZ || 0,
+        onInput: function (v) { st.rotateZ = v; changed(); } }));
+      body.appendChild(MF.ui.slider({ id: "saas-rad", label: "Radius", min: 0, max: 32, step: 1, decimals: 0, unit: "px", value: st.borderRadius != null ? st.borderRadius : 14,
+        onInput: function (v) { styleTo("borderRadius", v); } }));
+      body.appendChild(MF.ui.slider({ id: "saas-bw", label: "Border", min: 0.5, max: 4, step: 0.5, decimals: 1, unit: "px", value: st.borderWidth || 1,
+        onInput: function (v) { st.borderWidth = v; changed(); } }));
+      body.appendChild(MF.ui.slider({ id: "saas-sh", label: "Shadow", min: 0, max: 48, step: 2, decimals: 0, unit: "px", value: st.shadowSoftness != null ? st.shadowSoftness : 24,
+        onInput: function (v) { st.shadowSoftness = v; changed(); } }));
+      body.appendChild(MF.ui.slider({ id: "saas-gl", label: "Glow", min: 0, max: 40, step: 2, decimals: 0, unit: "px", value: st.glowIntensity || 0,
+        onInput: function (v) { st.glowIntensity = v; changed(); } }));
+
+      body.appendChild(MF.ui.slider({ id: "saas-opa", label: "Surface", min: 15, max: 100, step: 1, decimals: 0, unit: "%",
+        value: Math.round((st.surfaceOpacity != null ? st.surfaceOpacity : 0.94) * 100),
+        onInput: function (v) { st.surfaceOpacity = v / 100; changed(); } }));
+      var blendSel = el("select", {
+        class: "saas-select", "aria-label": "Layer blend mode",
+        onchange: function () { st.blendMode = blendSel.value; changed(); }
+      }, [
+        el("option", { value: "normal", text: "Normal" }),
+        el("option", { value: "screen", text: "Screen" }),
+        el("option", { value: "lighten", text: "Lighten" }),
+        el("option", { value: "multiply", text: "Multiply" }),
+        el("option", { value: "overlay", text: "Overlay" })
+      ]);
+      blendSel.value = st.blendMode || "normal";
+      body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "Blend mode" }), blendSel]));
+
+      var alphaChk = el("input", { type: "checkbox", checked: !!(state.transparentBg || st.transparentBg), onchange: function () {
+        state.transparentBg = alphaChk.checked;
+        st.transparentBg = alphaChk.checked;
+        bAlphaToggle.setAttribute("aria-pressed", String(state.transparentBg));
+        bAlphaToggle.textContent = state.transparentBg ? "Alpha On" : "Alpha";
+        changed();
+      } });
+      var glassChk = el("input", { type: "checkbox", checked: !!st.glassBlur, onchange: function () { st.glassBlur = glassChk.checked; changed(); } });
+      var mbChk = el("input", { type: "checkbox", checked: !!st.motionBlur, onchange: function () { st.motionBlur = mbChk.checked; changed(); } });
+      var dofChk = el("input", { type: "checkbox", checked: !!st.dofEnabled, onchange: function () { st.dofEnabled = dofChk.checked; changed(); } });
+      var fltChk = el("input", { type: "checkbox", checked: !!st.autoFloat, onchange: function () { st.autoFloat = fltChk.checked; changed(); } });
+      body.appendChild(el("div", { class: "saas-check-grid" }, [
+        el("label", { class: "saas-check-inline" }, [alphaChk, "No backdrop"]),
+        el("label", { class: "saas-check-inline" }, [glassChk, "Glass surface"]),
+        el("label", { class: "saas-check-inline" }, [mbChk, "Motion blur"]),
+        el("label", { class: "saas-check-inline" }, [dofChk, "Camera with depth"]),
+        el("label", { class: "saas-check-inline" }, [fltChk, "Slow float"])
+      ]));
+    }
+
+    /* One of the template's own settings. */
+    function controlRow(body, ctrl, st, changed) {
+      if (ctrl.key === "tiltX" || ctrl.key === "tiltY" || ctrl.key === "borderRadius" || ctrl.key === "stagger") { return; }
+      var val = st.controls[ctrl.key] != null ? st.controls[ctrl.key] : ctrl.default;
+      if (ctrl.type === "text") {
+        var tInp = el("input", {
+          type: "text", class: "saas-text-input", value: String(val),
+          oninput: function () { st.controls[ctrl.key] = tInp.value; changed(); }
+        });
+        body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: ctrl.label }), tInp]));
+      } else if (ctrl.type === "select") {
+        var sInp = el("select", {
+          class: "saas-select",
+          onchange: function () { st.controls[ctrl.key] = sInp.value; changed(); }
+        }, (ctrl.options || []).map(function (o) { return el("option", { value: o, text: o }); }));
+        sInp.value = String(val);
+        body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: ctrl.label }), sInp]));
+      } else if (ctrl.type === "toggle") {
+        var tg = el("input", { type: "checkbox", checked: !!val, onchange: function () { st.controls[ctrl.key] = tg.checked; changed(); } });
+        body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [tg, ctrl.label]));
+      } else if (ctrl.type === "slider") {
+        body.appendChild(MF.ui.slider({
+          id: "saas-c-" + ctrl.key, label: ctrl.label, min: ctrl.min, max: ctrl.max, step: ctrl.step || 1,
+          decimals: (ctrl.step && ctrl.step < 1) ? 2 : 0, unit: ctrl.unit || "", value: Number(val),
+          onInput: function (v) { st.controls[ctrl.key] = v; changed(); }
+        }));
+      }
+    }
+
+    function fontRow(body, label, value, pick) {
+      var sel = el("select", {
+        class: "saas-select",
+        onchange: function () { pick(sel.value); writeJson(BRAND_KEY, brand); }
+      }, S.FONT_FAMILIES.map(function (f) { return el("option", { value: f, text: f }); }));
+      sel.value = value;
+      body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: label }), sel]));
+    }
+
+    /* Inspector tab: words, numbers, fonts. */
+    function contentTab(body, preset, st, changed) {
+      (preset.controls || []).forEach(function (ctrl) { controlRow(body, ctrl, st, changed); });
+
+      fontRow(body, "Heading font", (st.brand && (st.brand.headingFont || st.brand.fontFamily)) || "Plus Jakarta Sans", function (font) {
+        st.brand.headingFont = font; st.brand.fontFamily = font;
+        brand.headingFont = font; brand.fontFamily = font;
+        changed();
+      });
+      fontRow(body, "Body font", (st.brand && st.brand.bodyFont) || "Inter", function (font) {
+        st.brand.bodyFont = font; brand.bodyFont = font;
+        changed();
+      });
+
+      var rigChk = el("input", {
+        type: "checkbox", checked: st.linkBrandRig !== false,
+        onchange: function () { st.linkBrandRig = rigChk.checked; changed(); }
+      });
+      body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [rigChk, "Colors follow the CONTROLS null when the comp has one"]));
+
+      if (preset.supportsCsv) { renderDataBox(body, st, changed); }
+    }
+
+    /* Inspector tab: everything on the stage as a comp or a script. */
+    function projectTab(body, preset, st, changed) {
+      var kit = kitOf(null);
+      var nameInp = el("input", {
+        type: "text", class: "saas-text-input", value: state.kitName || kit.compName,
+        onchange: function () { state.kitName = nameInp.value.trim(); renderInspector(); }
+      });
+      body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "New comp" }), nameInp]));
+      body.appendChild(el("div", {
+        class: "saas-ae-summary",
+        text: kit.width + "×" + kit.height + " · " + MF.ui.round(kit.fps, 3) + " fps · " + MF.ui.round(kit.duration, 2) + " s · " + plural(kit.items.length, "template") + " and a CONTROLS null"
+      }));
+      body.appendChild(el("ol", { class: "saas-det-parts saas-kit-items" }, kit.items.map(function (it) {
+        return el("li", { text: formatTimecode(it.startTime, kit.fps) + "  " + it.presetName + (it.mode === "modifier" ? " (moves the one above)" : "") });
+      })));
+      if (kit.leftOut.length) { body.appendChild(el("p", { class: "saas-det-note", text: leftOutNote(kit).trim() })); }
+      body.appendChild(el("p", { class: "saas-det-note", text: live
+        ? "Builds this list as a new comp in the open project. Every text, shape and keyframe stays editable."
+        : "Saves one script. In After Effects choose File › Scripts › Run Script File: it builds the comp and offers to save it as .aep." }));
+      body.appendChild(el("div", { class: "saas-row-inline" }, [
+        el("button", { type: "button", class: "btn primary saas-btn-sm", onclick: function () { exportAeFile(null); } }, [live ? "Build as New Comp" : "Save After Effects Script"]),
+        el("button", { type: "button", class: "btn saas-btn-sm", onclick: copyAeScript }, ["Copy Script"]),
+        el("button", { type: "button", class: "btn saas-btn-sm", title: "All templates with their settings, as JSON", onclick: exportManifestJson }, ["Template List"])
+      ]));
+    }
+
+    var INSPECTOR_TABS = { details: renderDetails, timing: timingTab, motion: motionTab, style: styleTab, content: contentTab, project: projectTab };
+
     function renderInspector() {
       inspectorEl.textContent = "";
       var preset = currentPreset();
       var st = state.settings;
-      var comp = currentComp();
-      var fps = comp.fps || 30;
       var editingApplied = !!state.activeInstanceId;
 
       var modeLabel = editingApplied ? "Active timeline layer" : (preset.style || "SaaS") + " · " + (catNameById[preset.category] || preset.category);
@@ -1177,7 +1435,7 @@
       inspectorEl.appendChild(tabBar);
 
       var body = el("div", { class: "saas-insp-body" });
-      var curveCanvas = null;
+      var tab = INSPECTOR_TABS[state.inspectorTab], curveCanvas = null;
 
       function onSettingChange() {
         redrawVisibleCards();
@@ -1185,266 +1443,8 @@
         syncActiveInstance(true);
       }
 
-      if (state.inspectorTab === "details") {
-        renderDetails(body, preset, st);
-
-      } else if (state.inspectorTab === "timing") {
-        var unitBtn = el("button", {
-          type: "button", class: "saas-unit-btn",
-          onclick: function () { state.durationUnit = state.durationUnit === "s" ? "frames" : "s"; renderInspector(); }
-        }, [state.durationUnit === "s" ? "s → fr" : "fr → s"]);
-
-        var durSlider = state.durationUnit === "frames"
-          ? MF.ui.slider({
-              id: "saas-dur", label: "Duration", min: 6, max: Math.round(5 * fps), step: 1, decimals: 0, unit: "f",
-              value: Math.round(st.duration * fps),
-              onInput: function (v) { st.duration = MF.ui.round(v / fps, 3); onSettingChange(); }
-            })
-          : MF.ui.slider({
-              id: "saas-dur", label: "Duration", min: 0.15, max: 5, step: 0.05, decimals: 2, unit: "s",
-              value: st.duration,
-              onInput: function (v) { st.duration = v; onSettingChange(); }
-            });
-
-        var dirSeg = el("div", { class: "saas-seg" }, ["in", "out", "in-out"].map(function (d) {
-          return el("button", {
-            type: "button", class: "saas-seg-btn", "aria-pressed": String(st.speedDirection === d),
-            onclick: function () { st.speedDirection = d; renderInspector(); onSettingChange(); }
-          }, [d === "in" ? "In" : (d === "out" ? "Out" : "In + Out")]);
-        }));
-
-        var loopSeg = el("div", { class: "saas-seg" }, [
-          { id: "none", l: "Once" }, { id: "loop", l: "Loop" }, { id: "ping-pong", l: "Ping-Pong" }
-        ].map(function (lm) {
-          return el("button", {
-            type: "button", class: "saas-seg-btn", "aria-pressed": String((st.loopMode || (st.loop ? "loop" : "none")) === lm.id),
-            onclick: function () {
-              st.loopMode = lm.id;
-              st.loop = lm.id !== "none";
-              renderInspector(); onSettingChange();
-            }
-          }, [lm.l]);
-        }));
-
-        body.appendChild(el("div", { class: "saas-insp-group-head" }, [el("span", { text: "Timing & Playback" }), unitBtn]));
-        body.appendChild(durSlider);
-        body.appendChild(MF.ui.slider({
-          id: "saas-delay", label: "Delay", min: 0, max: 4, step: 0.05, decimals: 2, unit: "s",
-          value: st.delay || 0, onInput: function (v) { st.delay = v; onSettingChange(); }
-        }));
-        body.appendChild(MF.ui.slider({
-          id: "saas-hold", label: "Hold time", min: 0.1, max: 3, step: 0.05, decimals: 2, unit: "s",
-          value: st.holdTime != null ? st.holdTime : 0.6, onInput: function (v) { st.holdTime = v; onSettingChange(); }
-        }));
-        body.appendChild(MF.ui.slider({
-          id: "saas-speed", label: "Speed", min: 25, max: 250, step: 5, decimals: 0, unit: "%",
-          value: st.speedPct != null ? st.speedPct : 100, onInput: function (v) { st.speedPct = v; onSettingChange(); }
-        }));
-        body.appendChild(el("div", { class: "saas-field-row" }, [el("span", { class: "saas-field-lbl", text: "Direction" }), dirSeg]));
-        body.appendChild(el("div", { class: "saas-field-row" }, [el("span", { class: "saas-field-lbl", text: "Loop mode" }), loopSeg]));
-        var rtChk = el("input", { type: "checkbox", checked: st.responsiveTime !== false, onchange: function () { st.responsiveTime = rtChk.checked; onSettingChange(); } });
-        body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [rtChk, "Keep the entrance at full speed when the layer is stretched"]));
-
-      } else if (state.inspectorTab === "motion") {
-        curveCanvas = el("canvas", { class: "saas-mini-curve", "aria-label": "Easing curve preview" });
-        var easeSel = el("select", {
-          class: "saas-select", "aria-label": "Easing profile",
-          onchange: function () {
-            st.easingProfile = easeSel.value;
-            var prof = S.EASING_PROFILES.filter(function (x) { return x.id === easeSel.value; })[0];
-            if (prof && prof.id !== "custom") { st.curve = prof.curve.slice(); }
-            renderInspector(); onSettingChange();
-          }
-        }, S.EASING_PROFILES.map(function (ep) { return el("option", { value: ep.id, text: ep.label }); }));
-        easeSel.value = st.easingProfile || "smooth-ease";
-
-        body.appendChild(curveCanvas);
-        body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "Curve" }), easeSel]));
-
-        if (st.easingProfile === "custom") {
-          var bezFields = ["x1", "y1", "x2", "y2"].map(function (n, idx) {
-            var inp = el("input", {
-              class: "num", type: "text", inputmode: "decimal", value: String(MF.ui.round(st.curve[idx], 2)),
-              onchange: function () {
-                var v = parseFloat(inp.value);
-                if (!isFinite(v)) { return; }
-                st.curve[idx] = idx % 2 === 0 ? Math.min(1, Math.max(0, v)) : Math.min(2.5, Math.max(-1.5, v));
-                onSettingChange();
-              }
-            });
-            return el("div", {}, [el("label", { text: n }), inp]);
-          });
-          body.appendChild(el("div", { class: "curve-fields" }, bezFields));
-        }
-
-        body.appendChild(MF.ui.slider({ id: "saas-ov", label: "Overshoot", min: 0, max: 10, step: 0.5, decimals: 1, unit: "%", value: st.overshoot || 0,
-          onInput: function (v) { st.overshoot = v; onSettingChange(); } }));
-        body.appendChild(MF.ui.slider({ id: "saas-int", label: "Intensity", min: 0.25, max: 2.5, step: 0.05, decimals: 2, unit: "x", value: st.intensity || 1,
-          onInput: function (v) { st.intensity = v; onSettingChange(); } }));
-        if (st.easingProfile === "snappy-spring" || st.easingProfile === "bouncy" || st.easingProfile === "elastic-pop") {
-          body.appendChild(MF.ui.slider({ id: "saas-mass", label: "Spring Mass", min: 0.4, max: 3, step: 0.1, decimals: 1, unit: "", value: st.springMass || 1,
-            onInput: function (v) { st.springMass = v; onSettingChange(); } }));
-        }
-
-        /* How far apart the items of a list come in: the template's own control, or a percentage of its design. */
-        var ownStagger = (preset.controls || []).filter(function (k) { return k.key === "stagger"; })[0], staggers = S.details(preset, st).staggers;
-        if (ownStagger) {
-          body.appendChild(MF.ui.slider({ id: "saas-stag", label: ownStagger.label, min: ownStagger.min, max: ownStagger.max, step: ownStagger.step, decimals: 2, unit: ownStagger.unit || "",
-            value: Number(st.controls.stagger != null ? st.controls.stagger : ownStagger.default), onInput: function (v) { st.controls.stagger = v; onSettingChange(); } }));
-        } else if (staggers) {
-          body.appendChild(MF.ui.slider({ id: "saas-stag", label: "Stagger", min: 0, max: 250, step: 10, decimals: 0, unit: "%",
-            value: st.staggerPct != null ? st.staggerPct : 100, onInput: function (v) { st.staggerPct = v; onSettingChange(); } }));
-        }
-        if (staggers) {
-          var ordSel = el("select", {
-            class: "saas-select", "aria-label": "Stagger order",
-            onchange: function () { st.staggerOrder = ordSel.value; onSettingChange(); }
-          }, [["forward", "First to last"], ["reverse", "Last to first"], ["center", "From the middle"], ["random", "Random"]].map(function (o) { return el("option", { value: o[0], text: o[1] }); }));
-          ordSel.value = st.staggerOrder || "forward";
-          body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "Stagger order" }), ordSel]));
-        }
-
-        var antChk = el("input", { type: "checkbox", checked: !!st.anticipation, onchange: function () { st.anticipation = antChk.checked; onSettingChange(); } });
-        body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [antChk, "Dip back a little before it moves"]));
-
-      } else if (state.inspectorTab === "style") {
-        /* Some templates have a control of their own for tilt and corners: this is that control. */
-        var styleTo = function (key, v) {
-          if (st.controls && key in st.controls) { S.setControl(st, key, v); } else { st[key] = v; }
-          onSettingChange();
-        };
-        body.appendChild(MF.ui.slider({ id: "saas-tx", label: "Pitch (X)", min: -35, max: 35, step: 1, decimals: 0, unit: "°", value: st.tiltX || 0,
-          onInput: function (v) { styleTo("tiltX", v); } }));
-        body.appendChild(MF.ui.slider({ id: "saas-ty", label: "Yaw (Y)", min: -35, max: 35, step: 1, decimals: 0, unit: "°", value: st.tiltY || 0,
-          onInput: function (v) { styleTo("tiltY", v); } }));
-        body.appendChild(MF.ui.slider({ id: "saas-rz", label: "Rotate Z", min: -30, max: 30, step: 1, decimals: 0, unit: "°", value: st.rotateZ || 0,
-          onInput: function (v) { st.rotateZ = v; onSettingChange(); } }));
-        body.appendChild(MF.ui.slider({ id: "saas-rad", label: "Radius", min: 0, max: 32, step: 1, decimals: 0, unit: "px", value: st.borderRadius != null ? st.borderRadius : 14,
-          onInput: function (v) { styleTo("borderRadius", v); } }));
-        body.appendChild(MF.ui.slider({ id: "saas-bw", label: "Border", min: 0.5, max: 4, step: 0.5, decimals: 1, unit: "px", value: st.borderWidth || 1,
-          onInput: function (v) { st.borderWidth = v; onSettingChange(); } }));
-        body.appendChild(MF.ui.slider({ id: "saas-sh", label: "Shadow", min: 0, max: 48, step: 2, decimals: 0, unit: "px", value: st.shadowSoftness != null ? st.shadowSoftness : 24,
-          onInput: function (v) { st.shadowSoftness = v; onSettingChange(); } }));
-        body.appendChild(MF.ui.slider({ id: "saas-gl", label: "Glow", min: 0, max: 40, step: 2, decimals: 0, unit: "px", value: st.glowIntensity || 0,
-          onInput: function (v) { st.glowIntensity = v; onSettingChange(); } }));
-
-        body.appendChild(MF.ui.slider({ id: "saas-opa", label: "Surface", min: 15, max: 100, step: 1, decimals: 0, unit: "%",
-          value: Math.round((st.surfaceOpacity != null ? st.surfaceOpacity : 0.94) * 100),
-          onInput: function (v) { st.surfaceOpacity = v / 100; onSettingChange(); } }));
-        var blendSel = el("select", {
-          class: "saas-select", "aria-label": "Layer blend mode",
-          onchange: function () { st.blendMode = blendSel.value; onSettingChange(); }
-        }, [
-          el("option", { value: "normal", text: "Normal" }),
-          el("option", { value: "screen", text: "Screen" }),
-          el("option", { value: "lighten", text: "Lighten" }),
-          el("option", { value: "multiply", text: "Multiply" }),
-          el("option", { value: "overlay", text: "Overlay" })
-        ]);
-        blendSel.value = st.blendMode || "normal";
-        body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "Blend mode" }), blendSel]));
-
-        var alphaChk = el("input", { type: "checkbox", checked: !!(state.transparentBg || st.transparentBg), onchange: function () {
-          state.transparentBg = alphaChk.checked;
-          st.transparentBg = alphaChk.checked;
-          bAlphaToggle.setAttribute("aria-pressed", String(state.transparentBg));
-          bAlphaToggle.textContent = state.transparentBg ? "Alpha On" : "Alpha";
-          onSettingChange();
-        } });
-        var glassChk = el("input", { type: "checkbox", checked: !!st.glassBlur, onchange: function () { st.glassBlur = glassChk.checked; onSettingChange(); } });
-        var mbChk = el("input", { type: "checkbox", checked: !!st.motionBlur, onchange: function () { st.motionBlur = mbChk.checked; onSettingChange(); } });
-        var dofChk = el("input", { type: "checkbox", checked: !!st.dofEnabled, onchange: function () { st.dofEnabled = dofChk.checked; onSettingChange(); } });
-        var fltChk = el("input", { type: "checkbox", checked: !!st.autoFloat, onchange: function () { st.autoFloat = fltChk.checked; onSettingChange(); } });
-        body.appendChild(el("div", { class: "saas-check-grid" }, [
-          el("label", { class: "saas-check-inline" }, [alphaChk, "No backdrop"]),
-          el("label", { class: "saas-check-inline" }, [glassChk, "Glass surface"]),
-          el("label", { class: "saas-check-inline" }, [mbChk, "Motion blur"]),
-          el("label", { class: "saas-check-inline" }, [dofChk, "Camera with depth"]),
-          el("label", { class: "saas-check-inline" }, [fltChk, "Slow float"])
-        ]));
-
-      } else if (state.inspectorTab === "content") {
-        (preset.controls || []).forEach(function (ctrl) {
-          if (ctrl.key === "tiltX" || ctrl.key === "tiltY" || ctrl.key === "borderRadius" || ctrl.key === "stagger") { return; }
-          var val = st.controls[ctrl.key] != null ? st.controls[ctrl.key] : ctrl.default;
-          if (ctrl.type === "text") {
-            var tInp = el("input", {
-              type: "text", class: "saas-text-input", value: String(val),
-              oninput: function () { st.controls[ctrl.key] = tInp.value; onSettingChange(); }
-            });
-            body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: ctrl.label }), tInp]));
-          } else if (ctrl.type === "select") {
-            var sInp = el("select", {
-              class: "saas-select",
-              onchange: function () { st.controls[ctrl.key] = sInp.value; onSettingChange(); }
-            }, (ctrl.options || []).map(function (o) { return el("option", { value: o, text: o }); }));
-            sInp.value = String(val);
-            body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: ctrl.label }), sInp]));
-          } else if (ctrl.type === "toggle") {
-            var tg = el("input", { type: "checkbox", checked: !!val, onchange: function () { st.controls[ctrl.key] = tg.checked; onSettingChange(); } });
-            body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [tg, ctrl.label]));
-          } else if (ctrl.type === "slider") {
-            body.appendChild(MF.ui.slider({
-              id: "saas-c-" + ctrl.key, label: ctrl.label, min: ctrl.min, max: ctrl.max, step: ctrl.step || 1,
-              decimals: (ctrl.step && ctrl.step < 1) ? 2 : 0, unit: ctrl.unit || "", value: Number(val),
-              onInput: function (v) { st.controls[ctrl.key] = v; onSettingChange(); }
-            }));
-          }
-        });
-
-        var hFontSel = el("select", {
-          class: "saas-select",
-          onchange: function () {
-            st.brand.headingFont = hFontSel.value; st.brand.fontFamily = hFontSel.value;
-            brand.headingFont = hFontSel.value; brand.fontFamily = hFontSel.value;
-            writeJson(BRAND_KEY, brand); onSettingChange();
-          }
-        }, S.FONT_FAMILIES.map(function (f) { return el("option", { value: f, text: f }); }));
-        hFontSel.value = (st.brand && (st.brand.headingFont || st.brand.fontFamily)) || "Plus Jakarta Sans";
-        body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "Heading font" }), hFontSel]));
-
-        var bFontSel = el("select", {
-          class: "saas-select",
-          onchange: function () {
-            st.brand.bodyFont = bFontSel.value; brand.bodyFont = bFontSel.value;
-            writeJson(BRAND_KEY, brand); onSettingChange();
-          }
-        }, S.FONT_FAMILIES.map(function (f) { return el("option", { value: f, text: f }); }));
-        bFontSel.value = (st.brand && st.brand.bodyFont) || "Inter";
-        body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "Body font" }), bFontSel]));
-
-        var rigChk = el("input", {
-          type: "checkbox", checked: st.linkBrandRig !== false,
-          onchange: function () { st.linkBrandRig = rigChk.checked; onSettingChange(); }
-        });
-        body.appendChild(el("label", { class: "saas-check-inline saas-check-block" }, [rigChk, "Colors follow the CONTROLS null when the comp has one"]));
-
-        if (preset.supportsCsv) { renderDataBox(body, st, onSettingChange); }
-
-      } else if (state.inspectorTab === "project") {
-        var kit = kitOf(null);
-        var nameInp = el("input", {
-          type: "text", class: "saas-text-input", value: state.kitName || kit.compName,
-          onchange: function () { state.kitName = nameInp.value.trim(); renderInspector(); }
-        });
-        body.appendChild(el("div", { class: "saas-field-row" }, [el("label", { class: "saas-field-lbl", text: "New comp" }), nameInp]));
-        body.appendChild(el("div", {
-          class: "saas-ae-summary",
-          text: kit.width + "×" + kit.height + " · " + MF.ui.round(kit.fps, 3) + " fps · " + MF.ui.round(kit.duration, 2) + " s · " + plural(kit.items.length, "template") + " and a CONTROLS null"
-        }));
-        body.appendChild(el("ol", { class: "saas-det-parts saas-kit-items" }, kit.items.map(function (it) {
-          return el("li", { text: formatTimecode(it.startTime, kit.fps) + "  " + it.presetName + (it.mode === "modifier" ? " (moves the one above)" : "") });
-        })));
-        if (kit.leftOut.length) { body.appendChild(el("p", { class: "saas-det-note", text: leftOutNote(kit).trim() })); }
-        body.appendChild(el("p", { class: "saas-det-note", text: live
-          ? "Builds this list as a new comp in the open project. Every text, shape and keyframe stays editable."
-          : "Saves one script. In After Effects choose File › Scripts › Run Script File: it builds the comp and offers to save it as .aep." }));
-        body.appendChild(el("div", { class: "saas-row-inline" }, [
-          el("button", { type: "button", class: "btn primary saas-btn-sm", onclick: function () { exportAeFile(null); } }, [live ? "Build as New Comp" : "Save After Effects Script"]),
-          el("button", { type: "button", class: "btn saas-btn-sm", onclick: copyAeScript }, ["Copy Script"]),
-          el("button", { type: "button", class: "btn saas-btn-sm", title: "All templates with their settings, as JSON", onclick: exportManifestJson }, ["Template List"])
-        ]));
-      }
+      /* The Motion tab returns its curve picture, which has to follow every change. */
+      if (tab) { curveCanvas = tab(body, preset, st, onSettingChange) || null; }
 
       finishInspector(body, preset, st);
       if (curveCanvas) { requestAnimationFrame(function () { drawMiniCurve(curveCanvas, st); }); }
@@ -1515,6 +1515,8 @@
 
     /* ---------- One frame: the card under the pointer and the stage ---------- */
 
+    var stageChanged = MF.ui.redrawGuard();
+
     function tick(now) {
       var dt = Math.min(0.1, (now - state.lastTick) / 1000);
       state.lastTick = now;
@@ -1536,7 +1538,7 @@
         scrubRange.value = state.stageTime.toFixed(2);
         timeLabel.textContent = formatTimecode(state.stageTime, comp.fps);
       }
-      if (stageCanvas.clientWidth > 0) {
+      if (stageCanvas.clientWidth > 0 && (state.playing || stageChanged(stageCanvas, [layers, state.stageTime, brand, comp, state.transparentBg, sample]))) {
         P.renderStage(stageCanvas, { saasLayers: layers }, state.stageTime, customPresets, brand, comp, { transparentBg: state.transparentBg, sample: sample });
       }
 
@@ -1605,6 +1607,7 @@
       redraw: redrawVisibleCards,
       unmount: function () {
         cancelAnimationFrame(raf);
+        clearTimeout(searchTimer);
         if (observer) { observer.disconnect(); }
         window.removeEventListener("resize", onResize);
         window.removeEventListener("pointermove", onGlobalPointerMove);

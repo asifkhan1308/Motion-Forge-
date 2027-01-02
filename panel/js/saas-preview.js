@@ -7,7 +7,7 @@
 (function (MF) {
   "use strict";
 
-  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+  var clamp = MF.util.clamp;
   function lerp(a, b, t) { return a + (b - a) * t; }
 
   function parseHex(hex) {

@@ -19,7 +19,7 @@
  * filter/indexOf, JSON, or trailing commas.
  */
 
-var MF_HOST_VERSION = "0.4.0";
+var MF_HOST_VERSION = "0.4.1";
 var MF_RIG_PREFIX = "// MotionForge spring rig";
 var MF_SLIDERS_TAG = "// sliders: ";
 var MF_SLIDER_MATCH = "ADBE Slider Control";
@@ -79,7 +79,8 @@ var MFJSON = (function () {
       .replace(/"[^"\\\n\r]*"|true|false|null|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?/g, "]")
       .replace(/(?:^|:|,)(?:\s*\[)+/g, "");
     if (!/^[\],:{}\s]*$/.test(cleaned)) { throw new Error("The panel sent data the host could not read."); }
-    return eval("(" + text + ")");
+    /* JSON allows these two line breaks inside text; a script does not. */
+    return eval("(" + String(text).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029") + ")");
   }
   return { stringify: stringify, parse: parse };
 })();
@@ -2136,95 +2137,6 @@ function mfFindOrCreateFolder(parentFolder, name) {
   created = app.project.items.addFolder(name);
   if (parentFolder) { created.parentFolder = parentFolder; }
   return created;
-}
-
-function mfFindFirstCompInFolder(folder) {
-  var i, it;
-  for (i = 1; i <= folder.numItems; i++) {
-    it = folder.item(i);
-    if (it instanceof CompItem) { return it; }
-    if (it instanceof FolderItem) {
-      var nested = mfFindFirstCompInFolder(it);
-      if (nested) { return nested; }
-    }
-  }
-  return null;
-}
-
-/*
- * Two-Mode Engine: Native .AEP Project Import Mode.
- * Imports modular templates/<category>/<id>.aep cleanly into _SaaS_Kit_Assets/<TemplateName>,
- * avoids duplicate imports when reused, drops the master comp at comp.time with scale-to-fit,
- * and falls back smoothly to procedural component creation if the .aep asset is not on disk.
- */
-/* Records an imported .aep precomp layer as a component. */
-function mfSaasImported(layer, args) {
-  var rec = mfSaasRecord(args, "component", "import-aep");
-  rec.windows = [];
-  rec.startTime = layer.startTime;
-  mfSaasWrite(layer, [rec]);
-  return rec;
-}
-
-function mfImportSaasAep(encoded) {
-  var args;
-  try { args = mfArgs(encoded); } catch (e) { return mfFail(mfErr(e)); }
-  return mfWithUndo("SaaS Kit Import " + (args.presetName || "Template"), function (comp) {
-    var rootAssets = mfFindFolder(null, "_SaaS_Kit_Assets");
-    var tplFolderName = String(args.presetName || args.presetId || "Template");
-    var existingFolder = rootAssets ? mfFindFolder(rootAssets, tplFolderName) : null;
-    var masterComp = existingFolder ? mfFindFirstCompInFolder(existingFolder) : null;
-    if (!masterComp && args.aepPath) {
-      var aepFile = new File(String(args.aepPath));
-      if (aepFile.exists) {
-        rootAssets = rootAssets || mfFindOrCreateFolder(null, "_SaaS_Kit_Assets");
-        var io = new ImportOptions(aepFile);
-        if (io.canImportAs(ImportAsType.PROJECT)) { io.importAs = ImportAsType.PROJECT; }
-        var imported = app.project.importFile(io);
-        if (imported) {
-          imported.name = tplFolderName;
-          imported.parentFolder = rootAssets;
-          if (imported instanceof FolderItem) {
-            masterComp = mfFindFirstCompInFolder(imported);
-          } else if (imported instanceof CompItem) {
-            masterComp = imported;
-          }
-        }
-      }
-    }
-    if (masterComp) {
-      var added = comp.layers.add(masterComp);
-      added.startTime = (args.startTime != null) ? Math.max(0, Number(args.startTime)) : comp.time;
-      var scProp = added.property("ADBE Transform Group").property("ADBE Scale");
-      if (scProp && scProp.canSetExpression) {
-        scProp.expression = "var sx = (thisComp.width / Math.max(1, source.width)) * 100;\nvar sy = (thisComp.height / Math.max(1, source.height)) * 100;\nvar s = Math.min(sx, sy);\n[s, s];";
-      }
-      if (args.includeSFX) {
-        try {
-          var m = new MarkerValue("SFX:" + String(args.sfxKind || "click"));
-          added.property("ADBE Marker").setValueAtTime(added.startTime, m);
-        } catch (emk) {}
-      }
-      return {
-        mode: "import-aep",
-        reused: !!existingFolder,
-        applied: 1,
-        created: [{ index: added.index, name: added.name }],
-        skipped: [],
-        instance: mfSaasPublic(added, mfSaasImported(added, args))
-      };
-    }
-    var fallback = mfSaasCreateComponent(comp, args);
-    return {
-      mode: "procedural-fallback",
-      reused: false,
-      applied: 1,
-      created: [{ index: fallback.index, name: fallback.name }],
-      skipped: [],
-      missingFonts: args.missingFonts || [],
-      instance: mfSaasPublic(fallback, mfSaasRead(fallback)[0])
-    };
-  });
 }
 
 /*

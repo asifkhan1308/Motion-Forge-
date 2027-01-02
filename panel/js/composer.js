@@ -68,18 +68,11 @@
     } catch (e) {}
   }
 
-  function loadJson(key, fallback) {
-    try { return JSON.parse(window.localStorage.getItem(key) || "") || fallback; } catch (e) { return fallback; }
-  }
-  function saveJson(key, val) {
-    try { window.localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
-  }
-
   function mount(root, ctx) {
     var comp = MF.composer;
     var preview = MF.composerPreview;
-    var favs = loadJson(FAV_KEY, {});
-    var customPresets = loadJson(CUSTOM_KEY, []);
+    var favs = MF.util.readJson(FAV_KEY, {});
+    var customPresets = comp.importCustomPack({ presets: MF.util.readJson(CUSTOM_KEY, []) });
 
     var firstPreset = comp.PRESETS[0];
     var state = {
@@ -169,7 +162,7 @@
         var insPayload = comp.buildApplyPayload(pSel, { engineMode: state.engineMode }, "insert");
         playSfx(pSel.sfx);
         MF.host.call("mfComposerApply", insPayload).then(function () {
-          MF.ui.toast("Inserted " + pSel.name + " at playhead", "good");
+          MF.ui.toast("Inserted " + pSel.name + " at playhead", "ok");
           ctx.refresh();
         }).catch(function (err) { MF.ui.toast(err.message, "bad"); });
         return;
@@ -183,7 +176,7 @@
       if (payload.settings && payload.settings.includeSfx) { playSfx(payload.sfx); }
       MF.host.call("mfComposerApply", payload).then(function (res) {
         var modeLbl = payload.engineMode === "keyframes" ? "keyframes" : "marker rig";
-        MF.ui.toast("Applied " + payload.presetName + " (" + modeLbl + ") to " + (res.applied || 1) + " layer(s)", "good");
+        MF.ui.toast("Applied " + payload.presetName + " (" + modeLbl + ") to " + (res.applied || 1) + " layer(s)", "ok");
         ctx.refresh();
         renderInspector();
       }).catch(function (err) {
@@ -197,7 +190,7 @@
         state.stack.fx = null;
         state.stack.out = null;
         state.expressionOverrides = {};
-        MF.ui.toast("Cleared Composer rig from " + (res.removed || 1) + " layer(s)", "good");
+        MF.ui.toast("Cleared Composer rig from " + (res.removed || 1) + " layer(s)", "ok");
         ctx.refresh();
         renderInspector();
       }).catch(function (err) { MF.ui.toast(err.message, "bad"); });
@@ -212,7 +205,7 @@
       var code = comp.exportStandaloneJsx(payload);
       var fname = "MotionForge_Composer_Rig.jsx";
       MF.host.fs.saveDialog({ suggestedName: fname, text: code }).then(function () {
-        MF.ui.toast("Exported standalone strict-ES3 script: " + fname, "good");
+        MF.ui.toast("Exported standalone strict-ES3 script: " + fname, "ok");
       });
     }
 
@@ -221,8 +214,8 @@
       var slotCfg = currentSlotObj() || state.stack.in || comp.createSlotConfig(firstPreset);
       var entry = comp.createCustomPreset(name, slotCfg, state.stack);
       customPresets.unshift(entry);
-      saveJson(CUSTOM_KEY, customPresets);
-      MF.ui.toast("Saved custom recipe: " + entry.name, "good");
+      MF.util.writeJson(CUSTOM_KEY, customPresets);
+      MF.ui.toast("Saved custom recipe: " + entry.name, "ok");
       renderCategories();
       renderGrid();
     }
@@ -248,8 +241,8 @@
           try {
             var imported = comp.importCustomPack(file.text);
             customPresets = imported.concat(customPresets);
-            saveJson(CUSTOM_KEY, customPresets);
-            MF.ui.toast("Imported " + imported.length + " custom preset(s)", "good");
+            MF.util.writeJson(CUSTOM_KEY, customPresets);
+            MF.ui.toast("Imported " + imported.length + " custom preset(s)", "ok");
             state.category = "custom";
             renderCategories();
             renderGrid();
@@ -267,7 +260,7 @@
         MF.host.fs.saveDialog({
           suggestedName: "MotionForge_Composer_Pack.json",
           text: comp.exportCustomPack(customPresets)
-        }).then(function () { MF.ui.toast("Exported " + customPresets.length + " custom preset(s)", "good"); });
+        }).then(function () { MF.ui.toast("Exported " + customPresets.length + " custom preset(s)", "ok"); });
       }
     }, ["Export Pack"]);
 
@@ -516,7 +509,7 @@
             onclick: function (e) {
               e.stopPropagation();
               customPresets = customPresets.filter(function (x) { return x.id !== p.id; });
-              saveJson(CUSTOM_KEY, customPresets);
+              MF.util.writeJson(CUSTOM_KEY, customPresets);
               renderCategories(); renderGrid();
             }
           }, ["×"]));
@@ -566,7 +559,7 @@
               onclick: function (e) {
                 e.stopPropagation();
                 if (favs[p.id]) { delete favs[p.id]; } else { favs[p.id] = true; }
-                saveJson(FAV_KEY, favs); renderGrid();
+                MF.util.writeJson(FAV_KEY, favs); renderGrid();
               }
             }, [isFav ? "★" : "☆"])
           ]),
@@ -637,6 +630,168 @@
       });
     }
 
+    /* Interactive 3-Slot Layer Stack (click any slot to edit independently!) */
+    function stackRow(slotKey, label, slotObj, presetObj) {
+      var active = state.activeSlot === slotKey;
+      var muted = slotObj && slotObj.enabled === false;
+      var btns = [];
+      if (slotObj) {
+        btns.push(el("button", {
+          type: "button", class: "btn xs", title: muted ? "Enable slot" : "Mute slot",
+          onclick: function (e) { e.stopPropagation(); slotObj.enabled = !slotObj.enabled; renderInspector(); }
+        }, [muted ? "Off" : "On"]));
+        if (slotKey === "out" && state.stack.in) {
+          btns.push(el("button", {
+            type: "button", class: "btn xs", title: "Mirror IN settings to OUT",
+            onclick: function (e) {
+              e.stopPropagation();
+              state.stack.out = JSON.parse(JSON.stringify(state.stack.in));
+              MF.ui.toast("Mirrored IN preset & physics to OUT", "ok");
+              renderInspector();
+            }
+          }, ["Mirror"]));
+        }
+        btns.push(el("button", {
+          type: "button", class: "btn xs", title: "Remove slot",
+          onclick: function (e) { e.stopPropagation(); state.stack[slotKey] = null; renderInspector(); }
+        }, ["×"]));
+      } else {
+        btns.push(el("button", {
+          type: "button", class: "btn xs",
+          onclick: function (e) {
+            e.stopPropagation();
+            var defP = slotKey === "fx" ? comp.getPreset("ac-fx-levitate") : firstPreset;
+            loadPresetIntoSlot(defP, slotKey);
+          }
+        }, ["+ Add"]));
+      }
+
+      return el("div", {
+        class: "cmp-stack-row cmp-stack-interactive" + (active ? " is-active" : "") + (muted ? " is-muted" : ""),
+        onclick: function () { state.activeSlot = slotKey; renderInspector(); }
+      }, [
+        el("span", { class: "cmp-stack-slot", text: label }),
+        el("span", { class: "cmp-stack-name", text: presetObj ? presetObj.name : "Empty slot" }),
+        el("div", { class: "cmp-stack-btns" }, btns)
+      ]);
+    }
+
+    /* Settings of the continuous FX slot. */
+    function fxFields(editorSec, slotObj) {
+      editorSec.appendChild(sliderControl("Frequency", slotObj.frequency, 0.2, 12, 0.1, " Hz", function (v) { slotObj.frequency = v; }));
+      editorSec.appendChild(sliderControl("Amplitude", slotObj.amplitude, 1, 60, 1, " px/°", function (v) { slotObj.amplitude = v; }));
+      editorSec.appendChild(el("div", { class: "cmp-field" }, [
+        el("span", { class: "cmp-label", text: "Posterize Frame Rate" }),
+        el("div", { class: "cmp-dir-row" }, [0, 24, 15, 12].map(function (fpsVal) {
+          return el("button", {
+            type: "button", class: "btn xs" + (slotObj.posterizeFps === fpsVal ? " primary" : ""),
+            onclick: function () { slotObj.posterizeFps = fpsVal; renderInspector(); }
+          }, [fpsVal === 0 ? "60fps" : (fpsVal + "fps")]);
+        }))
+      ]));
+    }
+
+    /* Settings of an IN or OUT slot: easing, distance, transform, flags. */
+    function moveFields(editorSec, slotObj) {
+      /* Live Easing Curve Canvas + Mode Selector */
+      slotCurveCanvas = el("canvas", {
+        class: "cmp-curve-canvas",
+        title: slotObj.easingMode === "bezier" ? "Drag cyan handles to sculpt custom cubic-bezier curve" : "Live slot motion response curve"
+      });
+      attachBezierDrag(slotCurveCanvas, slotObj);
+      editorSec.appendChild(slotCurveCanvas);
+
+      var easeSel = el("select", {
+        class: "cmp-select", "aria-label": "Easing mode",
+        onchange: function (e) { slotObj.easingMode = e.target.value; renderInspector(); }
+      }, comp.EASING_MODES.map(function (em) {
+        return el("option", { value: em.id, selected: slotObj.easingMode === em.id, text: em.label });
+      }));
+      editorSec.appendChild(el("div", { class: "cmp-two-col" }, [
+        easeSel,
+        el("select", {
+          class: "cmp-select", "aria-label": "Posterize frame rate",
+          onchange: function (e) { slotObj.posterizeFps = Number(e.target.value) || 0; renderInspector(); }
+        }, [
+          el("option", { value: "0", selected: !slotObj.posterizeFps, text: "60fps Smooth" }),
+          el("option", { value: "24", selected: slotObj.posterizeFps === 24, text: "24fps Cinema" }),
+          el("option", { value: "15", selected: slotObj.posterizeFps === 15, text: "15fps Tactile" }),
+          el("option", { value: "12", selected: slotObj.posterizeFps === 12, text: "12fps Cutout" })
+        ])
+      ]));
+
+      if (slotObj.easingMode === "bezier") {
+        editorSec.appendChild(el("div", { class: "cmp-four-col" }, [
+          numCell("X1", slotObj.bezier[0], 0, 1, 0.02, function (v) { slotObj.bezier[0] = v; }),
+          numCell("Y1", slotObj.bezier[1], -0.6, 1.6, 0.05, function (v) { slotObj.bezier[1] = v; }),
+          numCell("X2", slotObj.bezier[2], 0, 1, 0.02, function (v) { slotObj.bezier[2] = v; }),
+          numCell("Y2", slotObj.bezier[3], -0.6, 1.6, 0.05, function (v) { slotObj.bezier[3] = v; })
+        ]));
+      }
+
+      editorSec.appendChild(sliderControl("Duration", slotObj.duration, 0.15, 1.8, 0.05, "s", function (v) { slotObj.duration = v; updateMarkerBar(); }));
+      editorSec.appendChild(sliderControl("Overshoot", slotObj.overshoot, 0, 55, 1, "%", function (v) { slotObj.overshoot = v; }));
+      editorSec.appendChild(sliderControl("Anticipation Dip", slotObj.anticipation || 0, 0, 35, 1, "%", function (v) { slotObj.anticipation = v; }));
+
+      /* Direction + Distance */
+      var dirRow = el("div", { class: "cmp-dir-row" });
+      comp.DIRECTIONS.forEach(function (d) {
+        dirRow.appendChild(el("button", {
+          type: "button", class: "btn xs" + (slotObj.direction === d.id ? " primary" : ""),
+          onclick: function () { slotObj.direction = d.id; renderInspector(); }
+        }, [d.label]));
+      });
+      editorSec.appendChild(el("div", { class: "cmp-field" }, [el("span", { class: "cmp-label", text: "Travel Direction" }), dirRow]));
+      editorSec.appendChild(sliderControl("Distance", slotObj.distance, 0, 520, 10, "px", function (v) { slotObj.distance = v; }));
+
+      /* Full 2D/3D Axis Transform Matrix */
+      editorSec.appendChild(el("div", { class: "cmp-sec-title", text: "2D / 3D Transform Matrix" }));
+      editorSec.appendChild(el("div", { class: "cmp-three-col" }, [
+        numCell("Off X", slotObj.offsetX, -600, 600, 10, function (v) { slotObj.offsetX = v; }),
+        numCell("Off Y", slotObj.offsetY, -600, 600, 10, function (v) { slotObj.offsetY = v; }),
+        numCell("Z Depth", slotObj.offsetZ, -900, 900, 20, function (v) { slotObj.offsetZ = v; })
+      ]));
+      editorSec.appendChild(el("div", { class: "cmp-three-col" }, [
+        numCell("Scale X%", slotObj.scaleX, 0, 250, 5, function (v) {
+          slotObj.scaleX = v; slotObj.scaleFrom = v;
+          if (slotObj.scaleLinked) { slotObj.scaleY = v; renderInspector(); }
+        }),
+        numCell("Scale Y%", slotObj.scaleY, 0, 250, 5, function (v) {
+          slotObj.scaleY = v;
+          if (slotObj.scaleLinked) { slotObj.scaleX = v; slotObj.scaleFrom = v; renderInspector(); }
+        }),
+        el("button", {
+          type: "button", class: "btn xs cmp-link-btn" + (slotObj.scaleLinked ? " primary" : ""),
+          title: "Link/Unlink X & Y scale for squash & stretch",
+          onclick: function () { slotObj.scaleLinked = !slotObj.scaleLinked; renderInspector(); }
+        }, [slotObj.scaleLinked ? "Linked" : "Free X/Y"])
+      ]));
+      editorSec.appendChild(el("div", { class: "cmp-three-col" }, [
+        numCell("Rot Z°", slotObj.rotation, -180, 180, 2, function (v) { slotObj.rotation = v; }),
+        numCell("3D Rot X°", slotObj.rotateX, -180, 180, 2, function (v) { slotObj.rotateX = v; }),
+        numCell("3D Rot Y°", slotObj.rotateY, -180, 180, 2, function (v) { slotObj.rotateY = v; })
+      ]));
+      editorSec.appendChild(el("div", { class: "cmp-two-col" }, [
+        numCell("Skew X°", slotObj.skewX || 0, -45, 45, 1, function (v) { slotObj.skewX = v; }),
+        numCell("Blur px", slotObj.blur || 0, 0, 80, 2, function (v) { slotObj.blur = v; })
+      ]));
+
+      editorSec.appendChild(el("div", { class: "cmp-flags-row" }, [
+        el("label", { class: "cmp-check" }, [
+          el("input", { type: "checkbox", checked: slotObj.opacityFade, onchange: function (e) { slotObj.opacityFade = e.target.checked; } }),
+          el("span", { text: "Opacity Fade" })
+        ]),
+        el("label", { class: "cmp-check" }, [
+          el("input", { type: "checkbox", checked: slotObj.motionBlur, onchange: function (e) { slotObj.motionBlur = e.target.checked; } }),
+          el("span", { text: "Motion Blur" })
+        ]),
+        el("label", { class: "cmp-check" }, [
+          el("input", { type: "checkbox", checked: slotObj.includeSfx, onchange: function (e) { slotObj.includeSfx = e.target.checked; } }),
+          el("span", { text: "Auto-Pair SFX" })
+        ])
+      ]));
+    }
+
     function renderRigTool() {
       var inP = state.stack.in ? comp.getPreset(state.stack.in.presetId, customPresets) : null;
       var fxP = state.stack.fx ? comp.getPreset(state.stack.fx.presetId, customPresets) : null;
@@ -660,52 +815,6 @@
         el("button", { class: "btn sm", type: "button", onclick: exportScript }, ["Export .JSX"]),
         el("button", { class: "btn sm", type: "button", onclick: removeRig }, ["Clear Rig"])
       ]);
-
-      /* Interactive 3-Slot Layer Stack (click any slot to edit independently!) */
-      function stackRow(slotKey, label, slotObj, presetObj) {
-        var active = state.activeSlot === slotKey;
-        var muted = slotObj && slotObj.enabled === false;
-        var btns = [];
-        if (slotObj) {
-          btns.push(el("button", {
-            type: "button", class: "btn xs", title: muted ? "Enable slot" : "Mute slot",
-            onclick: function (e) { e.stopPropagation(); slotObj.enabled = !slotObj.enabled; renderInspector(); }
-          }, [muted ? "Off" : "On"]));
-          if (slotKey === "out" && state.stack.in) {
-            btns.push(el("button", {
-              type: "button", class: "btn xs", title: "Mirror IN settings to OUT",
-              onclick: function (e) {
-                e.stopPropagation();
-                state.stack.out = JSON.parse(JSON.stringify(state.stack.in));
-                MF.ui.toast("Mirrored IN preset & physics to OUT", "good");
-                renderInspector();
-              }
-            }, ["Mirror"]));
-          }
-          btns.push(el("button", {
-            type: "button", class: "btn xs", title: "Remove slot",
-            onclick: function (e) { e.stopPropagation(); state.stack[slotKey] = null; renderInspector(); }
-          }, ["×"]));
-        } else {
-          btns.push(el("button", {
-            type: "button", class: "btn xs",
-            onclick: function (e) {
-              e.stopPropagation();
-              var defP = slotKey === "fx" ? comp.getPreset("ac-fx-levitate") : firstPreset;
-              loadPresetIntoSlot(defP, slotKey);
-            }
-          }, ["+ Add"]));
-        }
-
-        return el("div", {
-          class: "cmp-stack-row cmp-stack-interactive" + (active ? " is-active" : "") + (muted ? " is-muted" : ""),
-          onclick: function () { state.activeSlot = slotKey; renderInspector(); }
-        }, [
-          el("span", { class: "cmp-stack-slot", text: label }),
-          el("span", { class: "cmp-stack-name", text: presetObj ? presetObj.name : "Empty slot" }),
-          el("div", { class: "cmp-stack-btns" }, btns)
-        ]);
-      }
 
       var stackSec = el("div", { class: "cmp-section" }, [
         el("div", { class: "cmp-sec-head" }, [
@@ -744,117 +853,7 @@
         ])
       ]);
 
-      if (state.activeSlot === "fx") {
-        editorSec.appendChild(sliderControl("Frequency", slotObj.frequency, 0.2, 12, 0.1, " Hz", function (v) { slotObj.frequency = v; }));
-        editorSec.appendChild(sliderControl("Amplitude", slotObj.amplitude, 1, 60, 1, " px/°", function (v) { slotObj.amplitude = v; }));
-        editorSec.appendChild(el("div", { class: "cmp-field" }, [
-          el("span", { class: "cmp-label", text: "Posterize Frame Rate" }),
-          el("div", { class: "cmp-dir-row" }, [0, 24, 15, 12].map(function (fpsVal) {
-            return el("button", {
-              type: "button", class: "btn xs" + (slotObj.posterizeFps === fpsVal ? " primary" : ""),
-              onclick: function () { slotObj.posterizeFps = fpsVal; renderInspector(); }
-            }, [fpsVal === 0 ? "60fps" : (fpsVal + "fps")]);
-          }))
-        ]));
-      } else {
-        /* Live Easing Curve Canvas + Mode Selector */
-        slotCurveCanvas = el("canvas", {
-          class: "cmp-curve-canvas",
-          title: slotObj.easingMode === "bezier" ? "Drag cyan handles to sculpt custom cubic-bezier curve" : "Live slot motion response curve"
-        });
-        attachBezierDrag(slotCurveCanvas, slotObj);
-        editorSec.appendChild(slotCurveCanvas);
-
-        var easeSel = el("select", {
-          class: "cmp-select", "aria-label": "Easing mode",
-          onchange: function (e) { slotObj.easingMode = e.target.value; renderInspector(); }
-        }, comp.EASING_MODES.map(function (em) {
-          return el("option", { value: em.id, selected: slotObj.easingMode === em.id, text: em.label });
-        }));
-        editorSec.appendChild(el("div", { class: "cmp-two-col" }, [
-          easeSel,
-          el("select", {
-            class: "cmp-select", "aria-label": "Posterize frame rate",
-            onchange: function (e) { slotObj.posterizeFps = Number(e.target.value) || 0; renderInspector(); }
-          }, [
-            el("option", { value: "0", selected: !slotObj.posterizeFps, text: "60fps Smooth" }),
-            el("option", { value: "24", selected: slotObj.posterizeFps === 24, text: "24fps Cinema" }),
-            el("option", { value: "15", selected: slotObj.posterizeFps === 15, text: "15fps Tactile" }),
-            el("option", { value: "12", selected: slotObj.posterizeFps === 12, text: "12fps Cutout" })
-          ])
-        ]));
-
-        if (slotObj.easingMode === "bezier") {
-          editorSec.appendChild(el("div", { class: "cmp-four-col" }, [
-            numCell("X1", slotObj.bezier[0], 0, 1, 0.02, function (v) { slotObj.bezier[0] = v; }),
-            numCell("Y1", slotObj.bezier[1], -0.6, 1.6, 0.05, function (v) { slotObj.bezier[1] = v; }),
-            numCell("X2", slotObj.bezier[2], 0, 1, 0.02, function (v) { slotObj.bezier[2] = v; }),
-            numCell("Y2", slotObj.bezier[3], -0.6, 1.6, 0.05, function (v) { slotObj.bezier[3] = v; })
-          ]));
-        }
-
-        editorSec.appendChild(sliderControl("Duration", slotObj.duration, 0.15, 1.8, 0.05, "s", function (v) { slotObj.duration = v; updateMarkerBar(); }));
-        editorSec.appendChild(sliderControl("Overshoot", slotObj.overshoot, 0, 55, 1, "%", function (v) { slotObj.overshoot = v; }));
-        editorSec.appendChild(sliderControl("Anticipation Dip", slotObj.anticipation || 0, 0, 35, 1, "%", function (v) { slotObj.anticipation = v; }));
-
-        /* Direction + Distance */
-        var dirRow = el("div", { class: "cmp-dir-row" });
-        comp.DIRECTIONS.forEach(function (d) {
-          dirRow.appendChild(el("button", {
-            type: "button", class: "btn xs" + (slotObj.direction === d.id ? " primary" : ""),
-            onclick: function () { slotObj.direction = d.id; renderInspector(); }
-          }, [d.label]));
-        });
-        editorSec.appendChild(el("div", { class: "cmp-field" }, [el("span", { class: "cmp-label", text: "Travel Direction" }), dirRow]));
-        editorSec.appendChild(sliderControl("Distance", slotObj.distance, 0, 520, 10, "px", function (v) { slotObj.distance = v; }));
-
-        /* Full 2D/3D Axis Transform Matrix */
-        editorSec.appendChild(el("div", { class: "cmp-sec-title", text: "2D / 3D Transform Matrix" }));
-        editorSec.appendChild(el("div", { class: "cmp-three-col" }, [
-          numCell("Off X", slotObj.offsetX, -600, 600, 10, function (v) { slotObj.offsetX = v; }),
-          numCell("Off Y", slotObj.offsetY, -600, 600, 10, function (v) { slotObj.offsetY = v; }),
-          numCell("Z Depth", slotObj.offsetZ, -900, 900, 20, function (v) { slotObj.offsetZ = v; })
-        ]));
-        editorSec.appendChild(el("div", { class: "cmp-three-col" }, [
-          numCell("Scale X%", slotObj.scaleX, 0, 250, 5, function (v) {
-            slotObj.scaleX = v; slotObj.scaleFrom = v;
-            if (slotObj.scaleLinked) { slotObj.scaleY = v; renderInspector(); }
-          }),
-          numCell("Scale Y%", slotObj.scaleY, 0, 250, 5, function (v) {
-            slotObj.scaleY = v;
-            if (slotObj.scaleLinked) { slotObj.scaleX = v; slotObj.scaleFrom = v; renderInspector(); }
-          }),
-          el("button", {
-            type: "button", class: "btn xs cmp-link-btn" + (slotObj.scaleLinked ? " primary" : ""),
-            title: "Link/Unlink X & Y scale for squash & stretch",
-            onclick: function () { slotObj.scaleLinked = !slotObj.scaleLinked; renderInspector(); }
-          }, [slotObj.scaleLinked ? "Linked" : "Free X/Y"])
-        ]));
-        editorSec.appendChild(el("div", { class: "cmp-three-col" }, [
-          numCell("Rot Z°", slotObj.rotation, -180, 180, 2, function (v) { slotObj.rotation = v; }),
-          numCell("3D Rot X°", slotObj.rotateX, -180, 180, 2, function (v) { slotObj.rotateX = v; }),
-          numCell("3D Rot Y°", slotObj.rotateY, -180, 180, 2, function (v) { slotObj.rotateY = v; })
-        ]));
-        editorSec.appendChild(el("div", { class: "cmp-two-col" }, [
-          numCell("Skew X°", slotObj.skewX || 0, -45, 45, 1, function (v) { slotObj.skewX = v; }),
-          numCell("Blur px", slotObj.blur || 0, 0, 80, 2, function (v) { slotObj.blur = v; })
-        ]));
-
-        editorSec.appendChild(el("div", { class: "cmp-flags-row" }, [
-          el("label", { class: "cmp-check" }, [
-            el("input", { type: "checkbox", checked: slotObj.opacityFade, onchange: function (e) { slotObj.opacityFade = e.target.checked; } }),
-            el("span", { text: "Opacity Fade" })
-          ]),
-          el("label", { class: "cmp-check" }, [
-            el("input", { type: "checkbox", checked: slotObj.motionBlur, onchange: function (e) { slotObj.motionBlur = e.target.checked; } }),
-            el("span", { text: "Motion Blur" })
-          ]),
-          el("label", { class: "cmp-check" }, [
-            el("input", { type: "checkbox", checked: slotObj.includeSfx, onchange: function (e) { slotObj.includeSfx = e.target.checked; } }),
-            el("span", { text: "Auto-Pair SFX" })
-          ])
-        ]));
-      }
+      (state.activeSlot === "fx" ? fxFields : moveFields)(editorSec, slotObj);
 
       /* Save Edited Rig as Custom Preset */
       var saveNameInput = el("input", {
@@ -908,7 +907,7 @@
             type: "button", class: "btn sm primary",
             onclick: function () {
               state.expressionOverrides[state.codeProp] = editor.value;
-              MF.ui.toast("Saved expression override for " + state.codeProp, "good");
+              MF.ui.toast("Saved expression override for " + state.codeProp, "ok");
               applyFullStack();
             }
           }, ["Apply Override"]),
@@ -916,17 +915,13 @@
             type: "button", class: "btn sm",
             onclick: function () {
               delete state.expressionOverrides[state.codeProp];
-              MF.ui.toast("Restored generated expression", "good");
+              MF.ui.toast("Restored generated expression", "ok");
               renderInspector();
             }
           }, ["Reset"]),
           el("button", {
             type: "button", class: "btn sm",
-            onclick: function () {
-              if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(editor.value).then(function () { MF.ui.toast("Expression copied", "good"); });
-              }
-            }
+            onclick: function () { MF.ui.copy(editor.value, "Expression copied"); }
           }, ["Copy"])
         ])
       ]));
@@ -943,7 +938,7 @@
           onclick: function () {
             state.anchor = [pt.ax, pt.ay];
             MF.host.call("mfMoveAnchorPoint", { ax: pt.ax, ay: pt.ay, centerInComp: state.centerInComp }).then(function (res) {
-              MF.ui.toast("Anchor moved to " + pt.label + " on " + (res.moved || 1) + " layer(s)", "good");
+              MF.ui.toast("Anchor moved to " + pt.label + " on " + (res.moved || 1) + " layer(s)", "ok");
               ctx.refresh();
             }).catch(function (err) { MF.ui.toast(err.message || "Select a layer first", "bad"); });
             renderInspector();
@@ -964,7 +959,7 @@
           onclick: function () {
             state.anchor = [0.5, 0.5];
             MF.host.call("mfMoveAnchorPoint", { ax: 0.5, ay: 0.5, centerInComp: true }).then(function () {
-              MF.ui.toast("Centered anchor point and layer in comp", "good");
+              MF.ui.toast("Centered anchor point and layer in comp", "ok");
               ctx.refresh(); renderInspector();
             }).catch(function (err) { MF.ui.toast(err.message, "bad"); });
           }
@@ -1019,7 +1014,7 @@
               stepFrames: state.shiftStepFrames, fps: (liveSel && liveSel.comp && liveSel.comp.fps) || 30, baseTime: 0, order: state.shiftOrder
             });
             MF.host.call("mfShiftLayers", { startTimes: livePlan.startTimes, alignPlayhead: state.shiftAlignPlayhead }).then(function (res) {
-              MF.ui.toast("Staggered " + (res.shifted || n) + " layer(s) by " + state.shiftStepFrames + "f (" + state.shiftOrder + ")", "good");
+              MF.ui.toast("Staggered " + (res.shifted || n) + " layer(s) by " + state.shiftStepFrames + "f (" + state.shiftOrder + ")", "ok");
               ctx.refresh();
             }).catch(function (err) { MF.ui.toast(err.message, "bad"); });
           }
@@ -1077,7 +1072,7 @@
             });
             if (!targets.length) { MF.ui.toast("Select properties with at least 2 keyframes", "bad"); return; }
             MF.host.call("mfApplyEase", { targets: targets }).then(function (res) {
-              MF.ui.toast("Wingman eased " + (res.changed || 0) + " keyframe(s)", "good");
+              MF.ui.toast("Wingman eased " + (res.changed || 0) + " keyframe(s)", "ok");
               ctx.refresh();
             }).catch(function (err) { MF.ui.toast(err.message, "bad"); });
           }
@@ -1115,6 +1110,8 @@
       if (timeReadoutEl) { timeReadoutEl.textContent = state.time.toFixed(2) + "s / " + tot.toFixed(2) + "s · IN " + dIn.toFixed(2) + "s · OUT " + dOut.toFixed(2) + "s"; }
     }
 
+    var stageChanged = MF.ui.redrawGuard();
+
     function tick(ts) {
       if (!lastTs) { lastTs = ts; }
       var dt = Math.min(0.05, (ts - lastTs) / 1000);
@@ -1129,7 +1126,7 @@
       var activeLayerName = (sel && sel.layers && sel.layers[0]) ? sel.layers[0].name : state.stage.headline;
       var p = comp.getPreset(state.selectedId, customPresets) || firstPreset;
 
-      preview.renderStage(stageCanvas, {
+      var scene = {
         previewPreset: p,
         stack: state.stack,
         stage: state.stage,
@@ -1139,7 +1136,8 @@
         transparent: state.transparent,
         anchor: state.anchor,
         layerName: activeLayerName
-      });
+      };
+      if (state.playing || stageChanged(stageCanvas, scene)) { preview.renderStage(stageCanvas, scene); }
 
       if (slotCurveCanvas && state.toolTab === "rig" && currentSlotObj() && state.activeSlot !== "fx") {
         preview.renderSlotCurve(slotCurveCanvas, currentSlotObj(), (ts / 1250) % 1);

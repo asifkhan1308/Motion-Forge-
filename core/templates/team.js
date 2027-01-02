@@ -9,14 +9,8 @@
   "use strict";
 
   var D = P.define, E = P.EASE;
+  var num = P.num, lim = P.lim, plain = P.plain, split = P.fields;
 
-  function num(v, d) { v = Number(v); return isNaN(v) ? d : v; }
-  function lim(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-  function split(s, d) {
-    var a = String(s == null ? "" : s).split(/\s*[\u00B7|]\s*/).filter(function (x) { return x !== ""; });
-    return a.length ? a : [d || ""];
-  }
-  function plain(s) { return String(s == null ? "" : s).replace(/[\u2190-\u21FF\u2713\u2714\u2705]/g, "").replace(/\s+$/, "").replace(/^\s+/, ""); }
 
   /* Adds colour marks to a line of code the user typed: words, strings, numbers, calls. */
   function paintCode(s) {

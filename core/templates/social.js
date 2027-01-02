@@ -11,9 +11,8 @@
   "use strict";
 
   var A = P.add, E = P.EASE;
+  var num = P.num, lim = P.lim, mmss = P.mmss;
 
-  function num(v, d) { v = Number(v); return isNaN(v) ? d : v; }
-  function lim(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   /* Overlays are drawn on a 1080 square in the middle of the frame; F gives the frame's real edges and safe margins. */
   function overlay(o) { o.full = true; o.over = true; o.stage = [1080, 1080]; o.pad = 0; o.enter = 0.01; if (o.poster == null) { o.poster = 0.55; } return o; }
   function edges(k) {
@@ -240,7 +239,6 @@
     tip: "Drop your clip into the precomp above the Picture group and it plays inside the frame."
   }, function (k, c, w, h) {
     var vh = 560, pct = lim(num(c.progressPct, 64), 5, 100) / 100, bx = 34, bw = w - 68;
-    function mmss(t) { t = Math.round(t); return Math.floor(t / 60) + ":" + ("0" + t % 60).slice(-2); }
     k.g("Picture", null, function () { k.photo(0, 0, w, vh, { r: 0 }); k._corners(0, 0, w, vh, [k.cr, k.cr, 0, 0], { f: "ink/0" }); });
     k.g("Shade", null, function () { k.box(0, vh - 88, w, 88, { f: "ink/45", rr: 0 }); });
     k.g("Play badge", { pop: [0.1, 0.24, 50], out: [0.34, 0.42], zoom: null }, function () { k.dot(w / 2, vh / 2, 66, { f: "ink/65" }); k.icon("play", w / 2 + 5, vh / 2, 62, { c: "white" }); });

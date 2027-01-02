@@ -61,6 +61,14 @@
     toastTimer = setTimeout(function () { t.hidden = true; }, kind === "bad" ? 9000 : 5500);
   }
 
+  /* Copies text and says so, or says that it could not (plus what to do instead). */
+  function copy(text, done, instead) {
+    return MF.util.copyText(text).then(function (ok) {
+      toast(ok ? done : "The clipboard is not available here." + (instead ? " " + instead : ""), ok ? "ok" : "warn");
+      return ok;
+    });
+  }
+
   /* Turns a host result into one plain sentence. */
   function report(verb, count, singular, plural, skipped) {
     var msg = count === 0 ? "Nothing changed." : verb + " " + count + " " + (count === 1 ? singular : plural) + ".";
@@ -74,7 +82,7 @@
   function fitCanvas(canvas, cssHeight) {
     var dpr = window.devicePixelRatio || 1;
     var w = canvas.clientWidth || canvas.parentNode.clientWidth;
-    canvas.style.height = cssHeight + "px";
+    if (canvas.style.height !== cssHeight + "px") { canvas.style.height = cssHeight + "px"; }
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(cssHeight * dpr);
     var ctx = canvas.getContext("2d");
@@ -82,7 +90,23 @@
     return { ctx: ctx, w: w, h: cssHeight };
   }
 
+  /*
+   * For a picture that is redrawn every frame: returns changed(canvas, inputs),
+   * true when it would look different from last time, so a paused preview costs
+   * nothing. inputs is everything the picture is drawn from. The size, the
+   * theme and fonts that finish loading are watched here.
+   */
+  function redrawGuard() {
+    var last = null;
+    return function (canvas, inputs) {
+      var key = [canvas.clientWidth, window.devicePixelRatio, document.documentElement.getAttribute("style"), document.fonts ? document.fonts.status : "", JSON.stringify(inputs)].join("|");
+      if (key === last) { return false; }
+      last = key;
+      return true;
+    };
+  }
+
   function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 
-  MF.ui = { el: el, slider: slider, toast: toast, report: report, fitCanvas: fitCanvas, round: round, css: css };
+  MF.ui = { el: el, slider: slider, toast: toast, copy: copy, report: report, fitCanvas: fitCanvas, redrawGuard: redrawGuard, round: round, css: css };
 })(window.MF);

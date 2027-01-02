@@ -70,7 +70,7 @@ function mfIs(x, name) { var C = AE[name]; return typeof C === "function" && x i
 function mfOk(data) { return { ok: true, data: data === undefined ? {} : data }; }
 function mfFail(msg) { return { ok: false, error: String(msg) }; }
 
-var MF_HOST_VERSION = "0.4.0";
+var MF_HOST_VERSION = "0.4.1";
 var MF_RIG_PREFIX = "// MotionForge spring rig";
 var MF_SLIDERS_TAG = "// sliders: ";
 var MF_SLIDER_MATCH = "ADBE Slider Control";
@@ -2161,96 +2161,6 @@ function mfFindOrCreateFolder(parentFolder, name) {
   return created;
 }
 
-function mfFindFirstCompInFolder(folder) {
-  var i, it;
-  for (i = 1; i <= folder.numItems; i++) {
-    it = folder.item(i);
-    if (mfIs(it, "CompItem")) { return it; }
-    if (mfIs(it, "FolderItem")) {
-      var nested = mfFindFirstCompInFolder(it);
-      if (nested) { return nested; }
-    }
-  }
-  return null;
-}
-
-/*
- * Two-Mode Engine: Native .AEP Project Import Mode.
- * Imports modular templates/<category>/<id>.aep cleanly into _SaaS_Kit_Assets/<TemplateName>,
- * avoids duplicate imports when reused, drops the master comp at comp.time with scale-to-fit,
- * and falls back smoothly to procedural component creation if the .aep asset is not on disk.
- */
-/* Records an imported .aep precomp layer as a component. */
-function mfSaasImported(layer, args) {
-  var rec = mfSaasRecord(args, "component", "import-aep");
-  rec.windows = [];
-  rec.startTime = layer.startTime;
-  mfSaasWrite(layer, [rec]);
-  return rec;
-}
-
-function mfImportSaasAep(args) {
-  
-  try { mfAssertHost(); } catch (e) { return mfFail(mfErr(e)); }
-  args = args || {};
-  return mfWithUndo("SaaS Kit Import " + (args.presetName || "Template"), function (comp) {
-    var rootAssets = mfFindFolder(null, "_SaaS_Kit_Assets");
-    var tplFolderName = String(args.presetName || args.presetId || "Template");
-    var existingFolder = rootAssets ? mfFindFolder(rootAssets, tplFolderName) : null;
-    var masterComp = existingFolder ? mfFindFirstCompInFolder(existingFolder) : null;
-    if (!masterComp && args.aepPath) {
-      var aepFile = mfFile(String(args.aepPath));
-      if (aepFile.exists) {
-        rootAssets = rootAssets || mfFindOrCreateFolder(null, "_SaaS_Kit_Assets");
-        var io = new AE.ImportOptions(aepFile);
-        if (io.canImportAs(AE.ImportAsType.PROJECT)) { io.importAs = AE.ImportAsType.PROJECT; }
-        var imported = AE.app.project.importFile(io);
-        if (imported) {
-          imported.name = tplFolderName;
-          imported.parentFolder = rootAssets;
-          if (mfIs(imported, "FolderItem")) {
-            masterComp = mfFindFirstCompInFolder(imported);
-          } else if (mfIs(imported, "CompItem")) {
-            masterComp = imported;
-          }
-        }
-      }
-    }
-    if (masterComp) {
-      var added = comp.layers.add(masterComp);
-      added.startTime = (args.startTime != null) ? Math.max(0, Number(args.startTime)) : comp.time;
-      var scProp = added.property("ADBE Transform Group").property("ADBE Scale");
-      if (scProp && scProp.canSetExpression) {
-        scProp.expression = "var sx = (thisComp.width / Math.max(1, source.width)) * 100;\nvar sy = (thisComp.height / Math.max(1, source.height)) * 100;\nvar s = Math.min(sx, sy);\n[s, s];";
-      }
-      if (args.includeSFX) {
-        try {
-          var m = new AE.MarkerValue("SFX:" + String(args.sfxKind || "click"));
-          added.property("ADBE Marker").setValueAtTime(added.startTime, m);
-        } catch (emk) {}
-      }
-      return {
-        mode: "import-aep",
-        reused: !!existingFolder,
-        applied: 1,
-        created: [{ index: added.index, name: added.name }],
-        skipped: [],
-        instance: mfSaasPublic(added, mfSaasImported(added, args))
-      };
-    }
-    var fallback = mfSaasCreateComponent(comp, args);
-    return {
-      mode: "procedural-fallback",
-      reused: false,
-      applied: 1,
-      created: [{ index: fallback.index, name: fallback.name }],
-      skipped: [],
-      missingFonts: args.missingFonts || [],
-      instance: mfSaasPublic(fallback, mfSaasRead(fallback)[0])
-    };
-  });
-}
-
 /*
  * args: { primaryRgb ..., updates?: [args of mfUpdateSaasLayer] }
  * One undo step: sets the colours of every CONTROLS layer in the project, and
@@ -3527,7 +3437,6 @@ module.exports = {
   mfUndo: mfUndo,
   mfRedo: mfRedo,
   mfBuildAeProject: mfBuildAeProject,
-  mfImportSaasAep: mfImportSaasAep,
   mfApplyBrandKitAll: mfApplyBrandKitAll,
   mfExportSelectedAep: mfExportSelectedAep,
   mfApplyExpression: mfApplyExpression,

@@ -9,17 +9,8 @@
   "use strict";
 
   var A = P.add, E = P.EASE;
+  var num = P.num, lim = P.lim, amount = P.amount, parts = P.list;
 
-  function num(v, d) { v = Number(v); return isNaN(v) ? d : v; }
-  function lim(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-  /* "One, Two, Three" -> ["One", "Two", "Three"], filled up from d. */
-  function parts(s, n, d) {
-    var a = String(s == null ? "" : s).split(",").map(function (x) { return x.trim(); }).filter(Boolean);
-    while (a.length < n && d && d[a.length]) { a.push(d[a.length]); }
-    return a.slice(0, n);
-  }
-  /* The number in "$1,240.50" */
-  function amount(s, d) { var m = /-?[\d,]*\.?\d+/.exec(String(s)); return m ? Number(m[0].replace(/,/g, "")) : d; }
   /* A price written like another one: like("$96.00", 76.8) -> "$76.80" */
   function like(s, v) {
     var m = /-?[\d,]*\.?\d+/.exec(String(s)), dec = m && /\.(\d+)$/.exec(m[0]), whole = P.comma(Math.floor(v + 1e-9)), t;

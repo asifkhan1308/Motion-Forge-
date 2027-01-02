@@ -10,34 +10,8 @@
   "use strict";
 
   var el = MF.ui.el;
+  function formatTc60(sec) { return MF.util.timecode(sec, 60); }
   var BRAND_KEY = "motionforge.saas.brand.v2";
-
-  function copyText(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return fallbackCopy(text); });
-    }
-    return Promise.resolve(fallbackCopy(text));
-  }
-  function fallbackCopy(text) {
-    var ta = el("textarea", { value: text });
-    ta.style.position = "fixed"; ta.style.opacity = "0";
-    document.body.appendChild(ta); ta.select();
-    var ok = false;
-    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
-    ta.remove();
-    return ok;
-  }
-
-  function formatTc60(sec) {
-    sec = Math.max(0, Number(sec) || 0);
-    var totalFrames = Math.round(sec * 60);
-    var f = totalFrames % 60;
-    var totalSec = Math.floor(totalFrames / 60);
-    var s = totalSec % 60;
-    var m = Math.floor(totalSec / 60);
-    var pad = function (n) { return n < 10 ? "0" + n : String(n); };
-    return pad(m) + ":" + pad(s) + ":" + pad(f);
-  }
 
   function mount(root, ctx) {
     var MM = MF.mixedMedia;
@@ -121,7 +95,7 @@
 
     function loadAllBeatsToSaasKit() {
       /* The SaaS Kit tab opens with the reel's colours. */
-      try { window.localStorage.setItem(BRAND_KEY, JSON.stringify(MM.REEL_BRAND)); } catch (e) {}
+      MF.util.writeJson(BRAND_KEY, MM.REEL_BRAND);
       var ready = MF.host.kind === "preview"
         ? MF.host.call("mfClearSaasLayers", {}).catch(function () {})
         : Promise.resolve();
@@ -187,9 +161,7 @@
       class: "btn saas-btn-sm",
       title: "Copy all 13 condensed scene prompts formatted for Higgsfield, Runway, or Kling",
       onclick: function () {
-        copyText(MM.exportCondensedPrompts()).then(function () {
-          MF.ui.toast("Copied all 13 condensed video-gen prompts (Higgsfield / Runway / Kling)", "ok");
-        });
+        MF.ui.copy(MM.exportCondensedPrompts(), "Copied all 13 condensed video-gen prompts (Higgsfield / Runway / Kling)");
       }
     }, ["Copy 13 Video Prompts"]);
 
@@ -198,9 +170,7 @@
       class: "btn saas-btn-sm",
       title: "Copy how the After Effects project is laid out, scene by scene",
       onclick: function () {
-        copyText(MM.exportCompStructureGuide()).then(function () {
-          MF.ui.toast("Copied the layout of the After Effects project", "ok");
-        });
+        MF.ui.copy(MM.exportCompStructureGuide(), "Copied the layout of the After Effects project");
       }
     }, ["Copy AE Structure"]);
 
@@ -223,7 +193,7 @@
           class: "mm-swatch-btn",
           title: "Copy " + sw.name + " (" + sw.hex + ")",
           onclick: function () {
-            copyText(sw.hex).then(function () { MF.ui.toast("Copied " + sw.name + " " + sw.hex, "ok"); });
+            MF.ui.copy(sw.hex, "Copied " + sw.name + " " + sw.hex);
           }
         }, [
           el("span", { class: "mm-swatch-chip", style: "background:" + sw.hex }),
@@ -281,9 +251,7 @@
               title: "Copy condensed video generator prompt for Beat " + b.num,
               onclick: function (ev) {
                 ev.stopPropagation();
-                copyText(b.videoGenPrompt).then(function () {
-                  MF.ui.toast("Copied Beat " + b.num + " video prompt", "ok");
-                });
+                MF.ui.copy(b.videoGenPrompt, "Copied Beat " + b.num + " video prompt");
               }
             }, ["Prompt"])
           ])
@@ -408,9 +376,7 @@
             type: "button",
             class: "btn saas-btn-xs",
             onclick: function () {
-              copyText(b.videoGenPrompt).then(function () {
-                MF.ui.toast("Copied Beat " + b.num + " video-gen prompt", "ok");
-              });
+              MF.ui.copy(b.videoGenPrompt, "Copied Beat " + b.num + " video-gen prompt");
             }
           }, ["Copy"])
         ]),
@@ -419,6 +385,8 @@
     }
 
     /* ---------- 60fps Animation Loop ---------- */
+
+    var stageChanged = MF.ui.redrawGuard();
 
     function tick(now) {
       var dt = Math.min(0.1, (now - state.lastTick) / 1000);
@@ -449,7 +417,7 @@
       scrubRange.value = state.time.toFixed(2);
       tcLabel.textContent = formatTc60(state.time);
 
-      if (stageCanvas.clientWidth > 0 && P.renderMixedMedia) {
+      if (stageCanvas.clientWidth > 0 && P.renderMixedMedia && (state.playing || stageChanged(stageCanvas, [state.time, hit, currentResolution(), state.dualFps, state.grain, state.rgbSplit]))) {
         var res = currentResolution();
         var canvasH = Math.max(190, Math.round((stageCanvas.clientWidth || 360) * 9 / 16));
         var f = MF.ui.fitCanvas(stageCanvas, canvasH);

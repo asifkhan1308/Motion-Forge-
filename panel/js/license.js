@@ -19,17 +19,12 @@
     P = Object.assign({}, P, { store: Object.assign({}, P.store, { productId: "preview-store" }) });
   }
 
-  function load() {
-    try { return JSON.parse(window.localStorage.getItem(STORE_KEY)) || null; } catch (e) { return null; }
-  }
   function save(rec) {
-    try {
-      if (rec) { window.localStorage.setItem(STORE_KEY, JSON.stringify(rec)); } else { window.localStorage.removeItem(STORE_KEY); }
-    } catch (e) { /* storage unavailable: Pro lasts until the panel closes */ }
+    MF.util.writeJson(STORE_KEY, rec || null); /* without storage Pro lasts until the panel closes */
     memory = rec;
     listeners.slice().forEach(function (fn) { try { fn(state()); } catch (e2) { /* a listener's problem */ } });
   }
-  var memory = load();
+  var memory = MF.util.readJson(STORE_KEY, null);
 
   function state() {
     if (preview && !previewFree) { return { pro: true, status: "preview", message: "Preview mode shows every Pro tab. Open with ?edition=free to try the free edition." }; }

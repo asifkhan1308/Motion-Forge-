@@ -29,51 +29,11 @@
     { id: "pingPong", label: "Ping-Pong Loop" }
   ];
 
-  function loadJson(key, fallback) {
-    try {
-      var raw = window.localStorage.getItem(key);
-      if (!raw) { return fallback; }
-      return JSON.parse(raw);
-    } catch (e) {
-      return fallback;
-    }
-  }
-
-  function saveJson(key, val) {
-    try { window.localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* storage unavailable */ }
-  }
-
-  function clone(o) { return JSON.parse(JSON.stringify(o)); }
-
   function categoryLabel(id) {
     for (var i = 0; i < E.CATEGORIES.length; i++) {
       if (E.CATEGORIES[i].id === id) { return E.CATEGORIES[i].label; }
     }
     return "Custom";
-  }
-
-  function copyToClipboard(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return fallbackCopy(text); });
-    }
-    return Promise.resolve(fallbackCopy(text));
-  }
-
-  function fallbackCopy(text) {
-    try {
-      var ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      var ok = document.execCommand("copy");
-      ta.remove();
-      return !!ok;
-    } catch (e) {
-      return false;
-    }
   }
 
   /* Draws a crisp static curve preview thumbnail inside a card canvas. */
@@ -139,13 +99,13 @@
   }
 
   function mount(root, ctx) {
-    var customList = loadJson(STORAGE_CUSTOM, []);
+    var customList = E.importPack(MF.util.readJson(STORAGE_CUSTOM, [])).expressions;
     if (!Array.isArray(customList)) { customList = []; }
-    var favList = loadJson(STORAGE_FAVS, ["expr-inertial-overshoot", "expr-elastic-snap", "expr-cubic-bezier-custom"]);
+    var favList = MF.util.readJson(STORAGE_FAVS, ["expr-inertial-overshoot", "expr-elastic-snap", "expr-cubic-bezier-custom"]);
     if (!Array.isArray(favList)) { favList = []; }
     var prefs = Object.assign(
       { targetProp: "auto", attachSliders: false, replaceExpressions: true, duration: 1.0 },
-      loadJson(STORAGE_PREFS, {})
+      MF.util.readJson(STORAGE_PREFS, {})
     );
 
     var activeCategory = "all";
@@ -178,7 +138,7 @@
     function toggleFav(id) {
       var idx = favList.indexOf(id);
       if (idx >= 0) { favList.splice(idx, 1); } else { favList.push(id); }
-      saveJson(STORAGE_FAVS, favList);
+      MF.util.writeJson(STORAGE_FAVS, favList);
       renderCats();
       renderCards();
       renderInspectorHeader();
@@ -244,7 +204,7 @@
         if (count > 0 && compiled.sliders.length) {
           msg += " Linked " + compiled.sliders.length + " slider" + (compiled.sliders.length === 1 ? "" : "s") + ".";
         }
-        MF.ui.toast(msg, count > 0 ? "good" : "bad");
+        MF.ui.toast(msg, count > 0 ? "ok" : "bad");
         ctx.refresh();
       }).catch(function (err) {
         MF.ui.toast(err.message || "Could not apply expression.", "bad");
@@ -254,7 +214,7 @@
     function removeFromSelected() {
       MF.host.call("mfRemoveExpression", { targetProp: prefs.targetProp || "auto" }).then(function (res) {
         var count = (res && res.removed) || 0;
-        MF.ui.toast(count > 0 ? MF.ui.report("Removed expressions from", count, "property", "properties", res.skipped) : "No expressions to remove on selection.", count > 0 ? "good" : "");
+        MF.ui.toast(count > 0 ? MF.ui.report("Removed expressions from", count, "property", "properties", res.skipped) : "No expressions to remove on selection.", count > 0 ? "ok" : "");
         ctx.refresh();
       }).catch(function (err) {
         MF.ui.toast(err.message || "Could not remove expression.", "bad");
@@ -275,20 +235,20 @@
         code: E.BUILT_IN[0].code
       });
       customList.unshift(item);
-      saveJson(STORAGE_CUSTOM, customList);
+      MF.util.writeJson(STORAGE_CUSTOM, customList);
       selectedId = item.id;
       showCompiledForCustom = false;
       activeCategory = "custom";
       renderCats();
       renderCards();
       renderInspector();
-      MF.ui.toast("Created new custom expression. Edit code or sliders and click Save.", "good");
+      MF.ui.toast("Created new custom expression. Edit code or sliders and click Save.", "ok");
     }
 
     function forkAsCustom(sourceItem) {
       if (!sourceItem) { return; }
       var currentVals = getParams(sourceItem);
-      var clonedParams = clone(sourceItem.params || []).map(function (p) {
+      var clonedParams = MF.util.clone(sourceItem.params || []).map(function (p) {
         if (currentVals[p.key] != null) { p.default = currentVals[p.key]; }
         return p;
       });
@@ -301,13 +261,13 @@
         code: sourceItem.code
       });
       customList.unshift(copy);
-      saveJson(STORAGE_CUSTOM, customList);
+      MF.util.writeJson(STORAGE_CUSTOM, customList);
       selectedId = copy.id;
       showCompiledForCustom = false;
       renderCats();
       renderCards();
       renderInspector();
-      MF.ui.toast("Saved \"" + copy.name + "\" to your Custom library.", "good");
+      MF.ui.toast("Saved \"" + copy.name + "\" to your Custom library.", "ok");
     }
 
     function deleteCustom(id) {
@@ -317,7 +277,7 @@
       }
       if (idx < 0) { return; }
       var removed = customList.splice(idx, 1)[0];
-      saveJson(STORAGE_CUSTOM, customList);
+      MF.util.writeJson(STORAGE_CUSTOM, customList);
       delete paramState[id];
       if (selectedId === id) {
         selectedId = (customList[0] && customList[0].id) || E.BUILT_IN[0].id;
@@ -337,7 +297,7 @@
         text: text
       }).then(function (r) {
         if (r && r.saved) {
-          MF.ui.toast("Exported " + list.length + " expression" + (list.length === 1 ? "" : "s") + ".", "good");
+          MF.ui.toast("Exported " + list.length + " expression" + (list.length === 1 ? "" : "s") + ".", "ok");
         }
       });
     }
@@ -365,13 +325,13 @@
           customList.unshift(expr);
           added++;
         });
-        saveJson(STORAGE_CUSTOM, customList);
+        MF.util.writeJson(STORAGE_CUSTOM, customList);
         selectedId = customList[0].id;
         activeCategory = "custom";
         renderCats();
         renderCards();
         renderInspector();
-        MF.ui.toast("Imported " + added + " custom expression" + (added === 1 ? "" : "s") + ".", "good");
+        MF.ui.toast("Imported " + added + " custom expression" + (added === 1 ? "" : "s") + ".", "ok");
       });
     }
 
@@ -421,7 +381,7 @@
     durSelect.value = String(prefs.duration || 1);
     durSelect.addEventListener("change", function () {
       prefs.duration = parseFloat(durSelect.value) || 1;
-      saveJson(STORAGE_PREFS, prefs);
+      MF.util.writeJson(STORAGE_PREFS, prefs);
       playStart = performance.now();
     });
     var readoutEl = el("span", { class: "expr-readout", text: "t 0.00 · y 0.00" });
@@ -460,14 +420,14 @@
     targetSelect.value = prefs.targetProp || "auto";
     targetSelect.addEventListener("change", function () {
       prefs.targetProp = targetSelect.value;
-      saveJson(STORAGE_PREFS, prefs);
+      MF.util.writeJson(STORAGE_PREFS, prefs);
     });
 
     var slidersChk = el("input", { type: "checkbox" });
     slidersChk.checked = !!prefs.attachSliders;
     slidersChk.addEventListener("change", function () {
       prefs.attachSliders = slidersChk.checked;
-      saveJson(STORAGE_PREFS, prefs);
+      MF.util.writeJson(STORAGE_PREFS, prefs);
       renderCodeSection();
     });
 
@@ -475,7 +435,7 @@
     replaceChk.checked = !!prefs.replaceExpressions;
     replaceChk.addEventListener("change", function () {
       prefs.replaceExpressions = replaceChk.checked;
-      saveJson(STORAGE_PREFS, prefs);
+      MF.util.writeJson(STORAGE_PREFS, prefs);
     });
 
     var applyBtn = el("button", {
@@ -500,9 +460,7 @@
         var item = findItem(selectedId);
         if (!item) { return; }
         var c = E.compileExpression(item, getParams(item), { attachSliders: !!prefs.attachSliders });
-        copyToClipboard(c.expression).then(function (ok) {
-          MF.ui.toast(ok ? "Copied \"" + item.name + "\" expression to clipboard." : "Could not copy to clipboard.", ok ? "good" : "bad");
-        });
+        MF.ui.copy(c.expression, "Copied \"" + item.name + "\" expression to clipboard.");
       }
     });
 
@@ -806,7 +764,7 @@
             if (item.code.indexOf("{{" + key + "}}") < 0) {
               item.code = "var " + key + " = {{" + key + "}};\n" + item.code;
             }
-            saveJson(STORAGE_CUSTOM, customList);
+            MF.util.writeJson(STORAGE_CUSTOM, customList);
             renderParams();
             renderCodeSection();
             renderCards();
@@ -853,7 +811,7 @@
             onclick: function () {
               item.params.splice(idx, 1);
               delete vals[pr.key];
-              saveJson(STORAGE_CUSTOM, customList);
+              MF.util.writeJson(STORAGE_CUSTOM, customList);
               renderParams();
               renderCodeSection();
               renderCards();
@@ -958,11 +916,11 @@
         (item.params || []).forEach(function (pr) {
           if (currentVals[pr.key] != null) { pr.default = currentVals[pr.key]; }
         });
-        saveJson(STORAGE_CUSTOM, customList);
+        MF.util.writeJson(STORAGE_CUSTOM, customList);
         renderCats();
         renderCards();
         renderInspectorHeader();
-        MF.ui.toast("Saved \"" + item.name + "\".", "good");
+        MF.ui.toast("Saved \"" + item.name + "\".", "ok");
       }
 
       codeSection.appendChild(el("div", { class: "expr-editor-fields" }, [
@@ -1172,6 +1130,8 @@
       readoutEl.textContent = "t " + u.toFixed(2) + " · y " + curY.toFixed(2);
     }
 
+    var stageChanged = MF.ui.redrawGuard();
+
     function tick(now) {
       if (playing) {
         var cycleMs = Math.max(300, (prefs.duration || 1) * 1000);
@@ -1179,7 +1139,7 @@
         var elapsed = (now - playStart) % (cycleMs + pauseMs);
         playU = elapsed <= cycleMs ? (elapsed / cycleMs) : 1;
       }
-      drawStage(playU);
+      if (playing || stageChanged(stageCanvas, [playU, selectedId, getParams(findItem(selectedId)), dragHandle])) { drawStage(playU); }
       rafId = requestAnimationFrame(tick);
     }
 

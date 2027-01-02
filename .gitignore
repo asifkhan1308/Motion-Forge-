@@ -1,2 +1,13 @@
 node_modules/
 dist/
+
+
+# Never commit keys, certificates or signed packages.
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.pem
+*.key
+*.zxp

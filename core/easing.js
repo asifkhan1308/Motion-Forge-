@@ -172,7 +172,6 @@
   }
 
   return {
-    Y_RANGE: Y_RANGE,
     sanitize: sanitize,
     cubicBezier: cubicBezier,
     PRESETS: PRESETS,

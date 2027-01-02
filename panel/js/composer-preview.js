@@ -9,7 +9,7 @@
 (function (MF) {
   "use strict";
 
-  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  var clamp = MF.util.clamp;
 
   function rrect(ctx, x, y, w, h, r) {
     r = Math.min(r, w / 2, h / 2);
@@ -146,7 +146,7 @@
       rrect(ctx, lx + (compact ? 9 : 13), ly + (compact ? 2 : 4), bw * 0.48, compact ? 6 : 9, 3);
       ctx.fill();
     } else if (id === "ac-acc-callout-pin") {
-      var p1x = w * 0.32, p1y = h * 0.62, p2x = w * 0.5, p2y = h * 0.38, p3x = w * 0.76, p3y = h * 0.38;
+      var p1x = w * 0.32, p1y = h * 0.62, p2x = w * 0.5, p2y = h * 0.38, p3x = w * 0.76;
       ctx.fillStyle = ac;
       ctx.beginPath(); ctx.arc(p1x, p1y, compact ? 4 : 6, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = ac; ctx.lineWidth = compact ? 1.6 : 2.2;

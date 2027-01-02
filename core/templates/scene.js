@@ -9,10 +9,9 @@
   "use strict";
 
   var D = P.define, S = P.sample, E = P.EASE;
+  var rnd = P.noise, unit = P.unit;
 
   /* Repeatable "random" numbers from 0 to 1, so a template looks the same every time. */
-  function rnd(n) { var x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
-  function unit(w, h) { return Math.min(w, h) / 1080; }
   /* The coloured floor of a background, left out when the panel's Transparent switch is on. */
   function base(k, w, h, col) {
     if (!k.set.transparentBg) { k.g("Backdrop", null, function () { k.box(-4, -4, w + 8, h + 8, { f: col || "bg", rr: 0 }); }); }

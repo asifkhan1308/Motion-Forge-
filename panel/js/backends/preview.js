@@ -6,7 +6,7 @@
 (function (MF) {
   "use strict";
 
-  var HOST_VERSION = "0.4.0";
+  var HOST_VERSION = "0.4.1";
 
   function key(index, time, value, outEase, inEase) {
     var dims = typeof value === "number" ? 1 : (value.length === 2 ? 1 : value.length);
@@ -14,7 +14,7 @@
     return { index: index, time: time, value: value, outEase: ease(outEase), inEase: ease(inEase), outType: "bezier", inType: "bezier" };
   }
 
-  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+  var clone = MF.util.clone;
 
   var nextLayerId = 2;
   var demo = {
@@ -352,11 +352,7 @@
         ];
       } else {
         /* Scan active preview composition + all dropped SaaS layers */
-        var savedBrand = null;
-        try {
-          var rawB = window.localStorage.getItem("motionforge.saas.brand.v2");
-          if (rawB) { savedBrand = JSON.parse(rawB); }
-        } catch (eB) {}
+        var savedBrand = MF.util.readJson("motionforge.saas.brand.v2", null);
         if (savedBrand && savedBrand.surfaceColor) { bgColor = savedBrand.surfaceColor; }
         if (demo.saasLayers.length) {
           for (i = 0; i < demo.saasLayers.length; i++) {
@@ -546,7 +542,7 @@
 
   function create() {
     return { kind: "preview", callProject: callProject, theme: theme, fs: fs, net: net,
-      openURL: function (url) { window.open(url, "_blank"); } };
+      openURL: function (url) { if (MF.util.isHttps(url)) { window.open(url, "_blank", "noopener"); } } };
   }
 
   window.MF = window.MF || {};

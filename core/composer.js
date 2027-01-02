@@ -14,11 +14,11 @@
  * Pure UMD JavaScript: works in CEP, UXP, browsers, and Node tests.
  */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(typeof window !== "undefined" && window.document ? window.MF.safe : require("./safe.js"));
   if (typeof window !== "undefined" && window.document) { window.MF = window.MF || {}; window.MF.composer = api; }
   else if (typeof module === "object" && module.exports) { module.exports = api; }
   else { root.MF = root.MF || {}; root.MF.composer = api; }
-})(this, function () {
+})(this, function (safe) {
   "use strict";
 
   var CATEGORIES = [
@@ -1033,35 +1033,51 @@
     }, null, 2);
   }
 
-  function importCustomPack(jsonText) {
-    var parsed = typeof jsonText === "string" ? JSON.parse(jsonText) : jsonText;
-    if (!parsed || !Array.isArray(parsed.presets)) {
-      throw new Error("Invalid Composer preset pack JSON.");
-    }
-    var valid = [];
-    for (var i = 0; i < parsed.presets.length; i++) {
-      var p = parsed.presets[i];
-      if (!p || typeof p.name !== "string" || !p.defaults) { continue; }
-      var item = clone(p);
-      item.custom = true;
-      item.id = String(item.id || ("custom-" + i + "-" + Date.now().toString(36)));
-      item.kind = item.kind || "transition";
-      item.category = item.category || "tr-2d";
-      valid.push(item);
-    }
-    return valid;
+  var SLOT_MODEL = createSlotConfig(null), SLOT_NAMES = ["in", "out", "both", "effect", "insert"];
+  function ids(list) { return list.map(function (x) { return x.id; }); }
+
+  /* A slot's settings as createSlotConfig makes them, whatever the file said. */
+  function importSlot(v) {
+    var c = safe.like(v, SLOT_MODEL);
+    c.direction = safe.oneOf(c.direction, ids(DIRECTIONS), SLOT_MODEL.direction);
+    c.easingMode = safe.oneOf(c.easingMode, ids(EASING_MODES), SLOT_MODEL.easingMode);
+    return c;
+  }
+
+  /*
+   * The presets of a pack, or of the list saved on this computer. Only known
+   * fields come through, so a pack from someone else cannot break the tab or
+   * carry text that matters to a script. Throws when it is not a pack.
+   */
+  function importCustomPack(json) {
+    var parsed = typeof json === "string" ? safe.parse(json) : json, seen = {};
+    if (!parsed || !Array.isArray(parsed.presets)) { throw new Error("Invalid Composer preset pack JSON."); }
+    return parsed.presets.slice(0, safe.MAX_ITEMS).map(function (p, i) {
+      var name = p && safe.text(p.name, 48), id = p && safe.id(p.id), r = p && p.recipe, slots;
+      if (!name || !p.defaults || typeof p.defaults !== "object") { return null; }
+      if (!id || seen[id]) { id = "custom-" + i + "-" + Date.now().toString(36); }
+      seen[id] = true;
+      slots = (Array.isArray(p.slotSupport) ? p.slotSupport : []).filter(function (x) { return SLOT_NAMES.indexOf(x) >= 0; });
+      return {
+        id: id, name: name, custom: true, popular: false, threeD: p.threeD === true,
+        category: safe.oneOf(p.category, ids(CATEGORIES), "tr-2d"),
+        kind: safe.oneOf(p.kind, ["transition", "effect", "accent", "camera"], "transition"),
+        slotSupport: slots.length ? slots : ["in", "out", "both"],
+        sfx: safe.text(p.sfx, 20, "whoosh"), desc: safe.text(p.desc, 200, "Custom edited transition preset."), motion: safe.text(p.motion, 40),
+        defaults: importSlot(p.defaults),
+        recipe: r && typeof r === "object" ? { in: r.in ? importSlot(r.in) : null, fx: r.fx ? importSlot(r.fx) : null, out: r.out ? importSlot(r.out) : null } : null
+      };
+    }).filter(Boolean);
   }
 
   function exportStandaloneJsx(payload) {
     payload = payload || {};
-    function esc(s) {
-      return '"' + String(s || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r/g, "\\r").replace(/\n/g, "\\n") + '"';
-    }
+    function esc(s) { return safe.literal(String(s || "")); }
     var lines = [
       "/*",
-      " * MotionForge Composer — Standalone After Effects Script (.jsx)",
-      " * Rig: " + (payload.presetName || "Custom") + " (" + (payload.slot || "both") + " · " + (payload.engineMode || "marker-rig") + ")",
-      " * Strict ES3 ExtendScript (After Effects 2022–2026)",
+      " * MotionForge Composer: Standalone After Effects Script (.jsx)",
+      " * Rig: " + safe.comment(payload.presetName || "Custom") + " (" + safe.comment(payload.slot || "both") + ", " + safe.comment(payload.engineMode || "marker-rig") + ")",
+      " * Strict ES3 ExtendScript (After Effects 2022 and later)",
       " */",
       "(function () {",
       "  var comp = app.project && app.project.activeItem;",
@@ -1142,7 +1158,6 @@
     createSlotConfig: createSlotConfig,
     filterPresets: filterPresets,
     directionVector: directionVector,
-    evalCubicBezier: evalCubicBezier,
     evalOvershootOffset: evalOvershootOffset,
     evalCurveOffset: evalCurveOffset,
     computeLayerShift: computeLayerShift,

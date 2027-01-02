@@ -1,12 +1,13 @@
 {
   "name": "motionforge",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "MotionForge for After Effects",
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
     "test": "node --test test/*.test.js",
+    "test:browser": "node --test test/browser/panel.browser.js",
     "build": "node scripts/build.js",
     "release": "npm test && npm run build",
     "gen:uxp": "node scripts/gen-aehost.js",
@@ -15,12 +16,10 @@
     "gen": "npm run gen:uxp && npm run gen:jsx && npm run gen:guide"
   },
   "devDependencies": {
-    "acorn": "^8.19.0"
+    "acorn": "^8.19.0",
+    "playwright-core": "1.63.0"
   },
   "engines": {
     "node": ">=18"
-  },
-  "dependencies": {
-    "express": "^5.3.0"
   }
 }

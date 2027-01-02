@@ -3,16 +3,16 @@
  * Presets are plain JSON so users can save, share, import and back them up.
  */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(typeof window !== "undefined" && window.document ? window.MF.safe : require("./safe.js"));
   /* Browser first: with CEP's --mixed-context the page also has Node's `module`. */
   if (typeof window !== "undefined" && window.document) { window.MF = window.MF || {}; window.MF.presets = api; }
   else if (typeof module === "object" && module.exports) { module.exports = api; }
   else { root.MF = root.MF || {}; root.MF.presets = api; }
-})(this, function () {
+})(this, function (safe) {
   "use strict";
 
   var SCHEMA_VERSION = 1;
-  var MAX_PRESETS = 2000;
+  var MAX_PRESETS = safe.MAX_ITEMS;
 
   var RANGES = {
     spring: {
@@ -43,6 +43,22 @@
 
   function inRange(v, r) { return typeof v === "number" && isFinite(v) && v >= r[0] && v <= r[1]; }
 
+  function isObject(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
+
+  /* Settings of a template are merged over its own, so the nested ones must have the right shape. */
+  function validSettings(st) {
+    return st == null || (isObject(st) && (st.controls == null || isObject(st.controls)) && (st.brand == null || isObject(st.brand)) &&
+      (st.duration == null || inRange(st.duration, [0, 600])) &&
+      (st.curve == null || (Array.isArray(st.curve) && st.curve.length === 4 && st.curve.every(function (n) { return typeof n === "number" && isFinite(n); }))));
+  }
+
+  /* The known fields of a preset that passed validate(). */
+  function clean(p) {
+    var s = p.params, params = p.kind === "curve" ? { curve: s.curve.slice() } : (p.kind === "saas" ? { presetId: s.presetId, settings: s.settings || {} } : {});
+    if (p.kind === "spring") { ["duration", "bounce", "velocity", "mass"].forEach(function (k) { if (s[k] != null) { params[k] = s[k]; } }); }
+    return { schemaVersion: SCHEMA_VERSION, id: p.id, name: safe.text(p.name, 60, "Preset"), kind: p.kind, category: safe.text(p.category, 40, "My presets"), lite: p.lite === true, params: params };
+  }
+
   /* Returns { ok, errors[] }. Never throws. */
   function validate(p) {
     var errors = [];
@@ -62,7 +78,7 @@
       if (s.mass != null && !inRange(s.mass, RANGES.spring.mass)) { errors.push("mass must be 0.01-100."); }
     } else if (p.kind === "curve") {
       var c = p.params && p.params.curve;
-      if (!c || c.length !== 4) { errors.push("curve must be [x1, y1, x2, y2]."); }
+      if (!Array.isArray(c) || c.length !== 4) { errors.push("curve must be [x1, y1, x2, y2]."); }
       else {
         if (!inRange(c[0], RANGES.curve.x) || !inRange(c[2], RANGES.curve.x)) { errors.push("curve x values must be 0-1."); }
         if (!inRange(c[1], RANGES.curve.y) || !inRange(c[3], RANGES.curve.y)) { errors.push("curve y values must be -2 to 3."); }
@@ -70,6 +86,7 @@
     } else if (p.kind === "saas") {
       var sp = p.params || {};
       if (typeof sp.presetId !== "string" || !sp.presetId.trim()) { errors.push("saas preset requires presetId."); }
+      if (!validSettings(sp.settings)) { errors.push("saas preset has damaged settings."); }
     } else {
       errors.push("kind must be spring, curve or saas.");
     }
@@ -89,7 +106,7 @@
   /* Parses a library file; keeps valid presets and reports the rest. */
   function importLibrary(text) {
     var data, kept = [], rejected = [], i, r;
-    try { data = JSON.parse(text); } catch (e) { return { presets: [], rejected: [{ index: -1, errors: ["File is not valid JSON."] }] }; }
+    try { data = safe.parse(text); } catch (e) { return { presets: [], rejected: [{ index: -1, errors: [e.message] }] }; }
     if (!data || data.format !== "motionforge-presets" || !(data.presets instanceof Array)) {
       return { presets: [], rejected: [{ index: -1, errors: ["Not a MotionForge preset file."] }] };
     }
@@ -101,14 +118,13 @@
     }
     for (i = 0; i < data.presets.length; i++) {
       r = validate(data.presets[i]);
-      if (r.ok) { kept.push(data.presets[i]); } else { rejected.push({ index: i, errors: r.errors }); }
+      if (r.ok) { kept.push(clean(data.presets[i])); } else { rejected.push({ index: i, errors: r.errors }); }
     }
     return { presets: kept, rejected: rejected };
   }
 
   return {
     SCHEMA_VERSION: SCHEMA_VERSION,
-    RANGES: RANGES,
     BUILT_IN: BUILT_IN,
     validate: validate,
     exportLibrary: exportLibrary,
