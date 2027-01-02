@@ -10,9 +10,8 @@
   "use strict";
 
   var A = P.add, E = P.EASE, W = 430, H = 880;
+  var num = P.num, lim = P.lim, mmss = P.mmss;
 
-  function num(v, d) { v = Number(v); return isNaN(v) ? d : v; }
-  function lim(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   function info(o) { o.w = W; o.h = H; o.card = null; return o; }
 
   /* The phone every template here sits in. Returns its screen. */
@@ -272,7 +271,6 @@
     tip: "The sound bars never stop moving. Put your own cover over the art square in the precomp."
   }), function (k, c) {
     var s = screen(k), pct = lim(num(c.progressPct, 42), 2, 98), i, y = s.top + 64, art = s.cw;
-    function mmss(t) { t = Math.round(t); return Math.floor(t / 60) + ":" + ("0" + t % 60).slice(-2); }
     k.g("Header", { fade: [0.1, 0.22] }, function () { k.icon("chevd", s.m + 8, s.top + 28, 24, {}); k.text("Now playing", s.cx, s.top + 28, 16, { w: 600, al: "c", c: "muted", n: "Title" }); k.icon("more", s.r - 10, s.top + 28, 24, {}); });
     k.g("Cover", { pop: [0.12, 0.34, 84] }, function () {
       k.box(s.m, y, art, art, { f: "#1B1440", r: 28 }); k.dot(s.cx, y + art * 0.52, art * 0.27, { f: "#FF7A59" }); k.dot(s.cx, y + art * 0.52, art * 0.27, { f: "#FFB258/60", an: { breathe: [70, 100, 1.4] } });

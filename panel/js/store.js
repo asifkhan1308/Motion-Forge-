@@ -16,15 +16,6 @@
 
   var file = MF.host.fs.userDataFile("presets.json");
 
-  function readLocal() {
-    try { var raw = window.localStorage.getItem(KEY); return raw ? JSON.parse(raw) : []; }
-    catch (e) { return []; }
-  }
-
-  function writeLocal(list) {
-    try { window.localStorage.setItem(KEY, JSON.stringify(list)); return true; } catch (e) { return false; }
-  }
-
   function readFile() {
     if (!file) { return null; }
     var r = file.read();
@@ -57,10 +48,10 @@
     if (cache) { return cache.slice(); }
     /* File still loading (UXP): serve the mirror without caching it or
        migrating it, or the mirror would overwrite the real file. */
-    if (file && file.loaded === false) { return valid(readLocal()); }
+    if (file && file.loaded === false) { return valid(MF.util.readJson(KEY, [])); }
     var fromFile = readFile();
     if (fromFile === null) {
-      cache = valid(readLocal());
+      cache = valid(MF.util.readJson(KEY, []));
       if (file && cache.length) { writeFile(cache); } /* migrate 0.1.0 presets into the file */
     } else {
       cache = valid(fromFile);
@@ -70,7 +61,7 @@
 
   function save(list) {
     var okFile = writeFile(list); /* reports its own failure */
-    writeLocal(list);
+    MF.util.writeJson(KEY, list);
     cache = list.slice();
     listeners.forEach(function (fn) { fn(); });
     return okFile;

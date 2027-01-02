@@ -18,6 +18,8 @@
     function callProject(fn, args) {
       var arg = args === undefined ? "" : encodeURIComponent(JSON.stringify(args));
       return new Promise(function (resolve, reject) {
+        /* The name becomes part of a script, so it must be one of ours and nothing more. */
+        if (!/^mf[A-Za-z]+$/.test(fn)) { reject(new Error("Unknown host call: " + fn)); return; }
         cs.evalScript(fn + '("' + arg + '")', function (res) {
           if (!res || res === "EvalScript error." || res === "undefined") {
             reject(new Error("After Effects did not answer. Close and reopen the MotionForge panel; if it persists, reinstall MotionForge."));
@@ -47,17 +49,11 @@
       }
     };
 
-    function parseJson(t) { try { return JSON.parse(t); } catch (e) { return null; } }
-    function formBody(fields) {
-      return Object.keys(fields).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(fields[k]); }).join("&");
-    }
-
     /* ---------- Filesystem ---------- */
 
+    /* Node is reached through cep_node alone: the manifest keeps its globals out of the page. */
     function nodeRequire() {
-      if (typeof window.cep_node !== "undefined" && window.cep_node.require) { return window.cep_node.require; }
-      if (typeof require === "function") { return require; }
-      return null;
+      return window.cep_node && window.cep_node.require ? window.cep_node.require : null;
     }
 
     var nodeFs = (function () {
@@ -113,25 +109,24 @@
 
     /* ---------- Network (license checks) and links ---------- */
 
-    /* POSTs a form; resolves { status, body } with body parsed JSON or null. Never rejects. */
+    /* POSTs a form; resolves { status, body } with body parsed JSON or null. Never rejects. The body is URL-encoded, so one character is one byte. */
     function postForm(url, fields) {
-      var data = formBody(fields), req = nodeRequire();
+      if (!MF.util.isHttps(url)) { return Promise.resolve({ status: 0, body: null }); }
+      var data = MF.util.formBody(fields), req = nodeRequire();
       return new Promise(function (resolve) {
         var https = null;
         try { https = req ? req("https") : null; } catch (e) { https = null; }
         if (!https) {
-          fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: data })
-            .then(function (r) { return r.text().then(function (t) { resolve({ status: r.status, body: parseJson(t) }); }); },
-              function () { resolve({ status: 0, body: null }); });
+          MF.util.postForm(url, fields).then(resolve);
           return;
         }
         var u = new URL(url), done = false;
         var rq = https.request({ method: "POST", hostname: u.hostname, path: u.pathname + u.search, timeout: 15000,
-          headers: { "Content-Type": "application/x-www-form-urlencoded", "Content-Length": Buffer.byteLength(data) } }, function (res) {
+          headers: { "Content-Type": "application/x-www-form-urlencoded", "Content-Length": data.length } }, function (res) {
           var chunks = "";
           res.setEncoding("utf8");
           res.on("data", function (c) { chunks += c; });
-          res.on("end", function () { if (!done) { done = true; resolve({ status: res.statusCode, body: parseJson(chunks) }); } });
+          res.on("end", function () { if (!done) { done = true; resolve({ status: res.statusCode, body: MF.util.parseJson(chunks) }); } });
         });
         rq.on("timeout", function () { rq.destroy(); });
         rq.on("error", function () { if (!done) { done = true; resolve({ status: 0, body: null }); } });
@@ -140,8 +135,9 @@
     }
 
     function openURL(url) {
+      if (!MF.util.isHttps(url)) { return; }
       if (window.cep && window.cep.util && window.cep.util.openURLInDefaultBrowser) { window.cep.util.openURLInDefaultBrowser(url); }
-      else { window.open(url, "_blank"); }
+      else { window.open(url, "_blank", "noopener"); }
     }
 
     return { kind: "ae-cep", callProject: callProject, theme: theme, fs: fs, net: { postForm: postForm }, openURL: openURL };

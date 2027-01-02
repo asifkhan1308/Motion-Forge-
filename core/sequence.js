@@ -82,5 +82,5 @@
     return out;
   }
 
-  return { rng: rng, offsets: offsets, ORDERS: ORDERS };
+  return { offsets: offsets };
 });

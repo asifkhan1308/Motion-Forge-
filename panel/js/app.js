@@ -92,7 +92,7 @@
   }
 
   function poll(force) {
-    MF.host.call("mfGetSelection").then(function (s) {
+    return MF.host.call("mfGetSelection").then(function (s) {
       var key = JSON.stringify(s);
       if (!force && key === selectionKey) { return; }
       selectionKey = key;
@@ -102,8 +102,19 @@
     }).catch(function (e) { selBar.textContent = e.message; selBar.className = "sel"; });
   }
 
-  function startPolling() { if (!polling) { polling = setInterval(poll, 900); } }
-  function stopPolling() { clearInterval(polling); polling = null; }
+  /*
+   * Asks for the selection again 0.9 s after the last answer, never while one
+   * is still on its way: After Effects answers late during a render, and calls
+   * would queue up behind it. A slow answer also makes the next wait longer.
+   */
+  function pollAgain(wait) {
+    polling = setTimeout(function () {
+      var asked = performance.now();
+      poll().then(function () { if (polling) { pollAgain(Math.min(9000, Math.max(900, (performance.now() - asked) * 10))); } });
+    }, wait);
+  }
+  function startPolling() { if (!polling) { pollAgain(900); } }
+  function stopPolling() { clearTimeout(polling); polling = null; }
   document.addEventListener("visibilitychange", function () { if (document.hidden) { stopPolling(); } else { poll(); startPolling(); } });
 
   /* Ctrl/Cmd + Enter applies the current studio's main action. */

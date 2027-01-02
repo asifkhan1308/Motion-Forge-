@@ -6,7 +6,7 @@
  * Modern JavaScript After Effects expression engines.
  */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(typeof window !== "undefined" && window.document ? window.MF.safe : require("./safe.js"));
   if (typeof window !== "undefined" && window.document) {
     window.MF = window.MF || {};
     window.MF.expressions = api;
@@ -16,7 +16,7 @@
     root.MF = root.MF || {};
     root.MF.expressions = api;
   }
-})(this, function () {
+})(this, function (safe) {
   "use strict";
 
   var FORMAT = "motionforge-expressions";
@@ -539,7 +539,7 @@
       if (!isFinite(num)) { num = Number(pr.default) || 0; }
       var token = new RegExp("\\{\\{\\s*" + pr.key + "\\s*\\}\\}", "g");
       if (opts.attachSliders) {
-        var slName = (prefix + pr.label).replace(/"/g, "'");
+        var slName = (prefix + pr.label).replace(/"/g, "'").replace(/[\\\r\n\u2028\u2029]/g, " ");
         sliders.push({ name: slName, value: num });
         body = body.replace(token, 'effect("' + slName + '")("Slider")');
       } else {
@@ -547,12 +547,16 @@
       }
     }
 
-    var safeName = String((item && item.name) || "Custom").replace(/[\r\n]+/g, " ");
+    var safeName = String((item && item.name) || "Custom").replace(/[\r\n\u2028\u2029]+/g, " ");
     var expression = HEADER_PREFIX + safeName + "\n" + body;
     return {
       expression: expression,
       sliders: sliders
     };
+  }
+
+  function validParam(p) {
+    return !!p && !!safe.key(p.key) && [p.min, p.max, p.step, p["default"]].every(function (n) { return n == null || (typeof n === "number" && isFinite(n)); });
   }
 
   function validateExpression(item) {
@@ -569,6 +573,8 @@
     }
     if (item.params && !Array.isArray(item.params)) {
       errors.push("params must be an array.");
+    } else if (item.params && !item.params.every(validParam)) {
+      errors.push("every param needs a key (a plain word) and numbers for min, max and default.");
     }
     return { ok: errors.length === 0, errors: errors };
   }
@@ -599,25 +605,39 @@
     }, null, 2);
   }
 
-  function importPack(text) {
-    var data, kept = [], rejected = [];
-    try { data = JSON.parse(text); } catch (e) {
-      return { expressions: [], rejected: [{ index: -1, errors: ["File is not valid JSON."] }] };
+  /* The known fields of an expression that passed validateExpression. */
+  function cleanExpression(x) {
+    return {
+      id: x.id, name: safe.text(x.name, 60, "Custom"), builtIn: false,
+      category: safe.text(x.category, 40, "custom"), curveKind: safe.text(x.curveKind, 20, "bezier"),
+      description: safe.text(x.description, 140),
+      params: (x.params || []).map(function (p) {
+        var d = safe.number(p["default"], -1e6, 1e6, 0);
+        return {
+          key: p.key, label: safe.text(p.label, 40, p.key), unit: safe.text(p.unit, 8), "default": d,
+          min: safe.number(p.min, -1e6, 1e6, Math.min(0, d)), max: safe.number(p.max, -1e6, 1e6, Math.max(1, d)), step: safe.number(p.step, 1e-6, 1e6, 0.1)
+        };
+      }),
+      code: x.code.slice(0, 20000)
+    };
+  }
+
+  /* Expressions from a pack's text, or from the list saved on this computer. Never throws. */
+  function importPack(pack) {
+    var data = pack, kept = [], rejected = [], arr, v, i;
+    if (typeof pack === "string") {
+      try { data = safe.parse(pack); } catch (e) { return { expressions: [], rejected: [{ index: -1, errors: [e.message] }] }; }
     }
-    var arr = Array.isArray(data) ? data : (data && Array.isArray(data.expressions) ? data.expressions : null);
-    if (!arr) {
-      return { expressions: [], rejected: [{ index: -1, errors: ["Not a MotionForge expression pack."] }] };
-    }
-    for (var i = 0; i < arr.length; i++) {
-      var candidate = Object.assign({}, arr[i], { builtIn: false });
-      var v = validateExpression(candidate);
-      if (v.ok) { kept.push(candidate); } else { rejected.push({ index: i, errors: v.errors }); }
+    arr = Array.isArray(data) ? data : (data && Array.isArray(data.expressions) ? data.expressions : null);
+    if (!arr) { return { expressions: [], rejected: [{ index: -1, errors: ["Not a MotionForge expression pack."] }] }; }
+    for (i = 0; i < arr.length && i < safe.MAX_ITEMS; i++) {
+      v = validateExpression(arr[i]);
+      if (v.ok) { kept.push(cleanExpression(arr[i])); } else { rejected.push({ index: i, errors: v.errors }); }
     }
     return { expressions: kept, rejected: rejected };
   }
 
   return {
-    FORMAT: FORMAT,
     SCHEMA_VERSION: SCHEMA_VERSION,
     HEADER_PREFIX: HEADER_PREFIX,
     CATEGORIES: CATEGORIES,

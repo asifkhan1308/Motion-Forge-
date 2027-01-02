@@ -10,14 +10,8 @@
   "use strict";
 
   var A = P.add, E = P.EASE;
+  var num = P.num, lim = P.lim, parts = P.list;
 
-  function num(v, d) { v = Number(v); return isNaN(v) ? d : v; }
-  function lim(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-  function parts(s, n, d) {
-    var a = String(s == null ? "" : s).split(",").map(function (x) { return x.trim(); }).filter(Boolean);
-    while (a.length < n && d && d[a.length]) { a.push(d[a.length]); }
-    return a.slice(0, n);
-  }
   function widest(k, f, w) { return Math.max.apply(null, f.lines.map(function (t) { return k.width(t, f.size, { w: w || 500 }); })); }
   /* A round tick that pops in. */
   function tick(k, cx, cy, r, at, col) {

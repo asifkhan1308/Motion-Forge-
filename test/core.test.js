@@ -322,7 +322,7 @@ test("presets: mass range, newer file versions and oversized files", () => {
   assert.match(presets.importLibrary(big).rejected[0].errors[0], /more than 2000/);
 });
 
-test("core loaders attach to window under CEP --mixed-context, even when `module` exists", () => {
+test("core loaders attach to window in a panel, even where Node's `module` exists", () => {
   const fs = require("node:fs");
   const vm = require("node:vm");
   const path = require("node:path");
@@ -330,7 +330,7 @@ test("core loaders attach to window under CEP --mixed-context, even when `module
   const ctx = { window: { document: {} }, module: mod, require, Math, JSON, Number, isFinite, Object, Array };
   ctx.window.MF = {};
   vm.createContext(ctx);
-  for (const f of ["spring.js", "easing.js", "sequence.js", "presets.js", "rig.js"]) {
+  for (const f of ["safe.js", "spring.js", "easing.js", "sequence.js", "presets.js", "rig.js"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../core", f), "utf8"), ctx);
   }
   for (const k of ["spring", "easing", "sequence", "presets", "rig"]) assert.ok(ctx.window.MF[k], `MF.${k} on window`);

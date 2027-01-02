@@ -3,7 +3,7 @@
 **Goal:** sell MotionForge to After Effects users, and make it good enough
 that they recommend it.
 
-## Where it stands (0.4.0)
+## Where it stands (0.4.1)
 
 | # | Step | Status |
 |---|------|--------|
@@ -11,7 +11,7 @@ that they recommend it.
 | 2 | **Free and Pro editions.** A Gumroad license key unlocks Pro inside the same download; checked weekly, works offline for 30 days. | Built. **You create the Gumroad products.** |
 | 3 | **macOS installer**, double-click like Windows. | Built. |
 | 4 | **Sales kit:** product page `site/`, real screenshots `site/shots/`, store text, pricing and launch posts in `docs/SELLING.md`. | Written. **You publish.** |
-| 5 | **Release 0.4.0:** 300 detailed templates, one zip with both installers; free and Pro are the same download. | Built by `npm run release`. |
+| 5 | **Release 0.4.1:** 300 detailed templates, audited for security and speed, one zip with both installers; free and Pro are the same download. | Built by `npm run release`. |
 | 6 | **Launch:** Gumroad, then Reddit, X, LinkedIn; aescripts later. | **You.** |
 
 Found and fixed on the way: the SaaS Kit template grid showed thin lines

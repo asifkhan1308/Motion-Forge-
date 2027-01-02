@@ -10,7 +10,7 @@
 (function (MF) {
   "use strict";
 
-  var el = MF.ui.el;
+  var el = MF.ui.el, readJson = MF.util.readJson, writeJson = MF.util.writeJson, clone = MF.util.clone;
   var BRAND_KEY = "motionforge.saas.brand.v2";
   var SAVED_PALETTES_KEY = "motionforge.harmony.saved.v1";
 
@@ -36,37 +36,12 @@
     { id: "tritanopia",   label: "Sim: Tritanopia (Blue-Blind)" }
   ];
 
-  function readJson(key, fallback) {
-    try { var raw = window.localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
-    catch (e) { return fallback; }
-  }
-  function writeJson(key, val) {
-    try { window.localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* ignore */ }
-  }
-  function clone(v) { return JSON.parse(JSON.stringify(v)); }
-
-  function copyText(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return fallbackCopy(text); });
-    }
-    return Promise.resolve(fallbackCopy(text));
-  }
-  function fallbackCopy(text) {
-    var ta = el("textarea", { value: text });
-    ta.style.position = "fixed"; ta.style.opacity = "0";
-    document.body.appendChild(ta); ta.select();
-    var ok = false;
-    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
-    ta.remove();
-    return ok;
-  }
-
   function mount(root, ctx) {
     var H = MF.harmony;
     var S = MF.saas;
     var P = MF.saasPreview;
 
-    var savedPalettes = readJson(SAVED_PALETTES_KEY, []);
+    var savedPalettes = readJson(SAVED_PALETTES_KEY, []).filter(function (p) { return p && typeof p === "object" && typeof p.id === "string" && typeof p.name === "string"; });
 
     var state = {
       scene: "active",
@@ -459,7 +434,7 @@
             title: sw.label + " " + sw.hex + " (click to copy)",
             onclick: function (ev) {
               ev.stopPropagation();
-              copyText(sw.hex).then(function () { MF.ui.toast("Copied " + sw.label + " " + sw.hex, "ok"); });
+              MF.ui.copy(sw.hex, "Copied " + sw.label + " " + sw.hex);
             }
           });
           swatchBar.appendChild(btn);
@@ -626,9 +601,7 @@
           type: "button",
           class: "btn saas-btn-sm",
           onclick: function () {
-            copyText(H.exportCssVariables(state.activePalette)).then(function () {
-              MF.ui.toast("Copied CSS custom properties", "ok");
-            });
+            MF.ui.copy(H.exportCssVariables(state.activePalette), "Copied CSS custom properties");
           }
         }, ["Copy CSS"]),
         el("button", {

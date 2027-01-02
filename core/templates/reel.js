@@ -9,11 +9,10 @@
   "use strict";
 
   var D = P.define, E = P.EASE;
+  var num = P.num, rnd = P.noise;
   var C = { purple: "#7A2BFF", lime: "#C8FF1F", pink: "#FF3D9A", tangerine: "#FF7A1A", blue: "#1E2BFF", yellow: "#FFE01A", ink: "#0B0B0F", paper: "#F4F1EA" };
   var STAGE = [1400, 860];
 
-  function num(v, d) { v = Number(v); return isNaN(v) ? d : v; }
-  function rnd(n) { var x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
   function parts(s) { return String(s == null ? "" : s).split(/\s*[\u00B7|\u2192]\s*/).filter(function (x) { return x !== ""; }); }
   /* The colour behind a scene; switched off with the panel's Transparent switch. */
   function floor(k, col) { if (!k.set.transparentBg) { k.bleed("Backdrop", col); } }

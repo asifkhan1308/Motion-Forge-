@@ -1342,6 +1342,30 @@
     return a[1] + (b[1] - a[1]) * p;
   }
 
+  /* ---------- Small helpers every template file shares ---------- */
+
+  function num(v, d) { v = Number(v); return isNaN(v) ? d : v; }
+  function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
+  function unit(w, h) { return Math.min(w, h) / 1080; }
+  /* The same "random" 0-1 number for n every time. */
+  function noise(n) { var x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+  function mmss(t) { t = Math.round(t); return Math.floor(t / 60) + ":" + ("0" + t % 60).slice(-2); }
+  /* The number in "$1,240.50" or "1,283 likes". */
+  function amount(s, d) { var m = /-?[\d,]*\.?\d+/.exec(String(s)); return m ? Number(m[0].replace(/,/g, "")) : d; }
+  /* "One, Two, Three" -> ["One", "Two", "Three"], at most n, filled up from d. */
+  function list(s, n, d) {
+    var a = String(s == null ? "" : s).split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+    while (a.length < n && d && d[a.length]) { a.push(d[a.length]); }
+    return a.slice(0, n);
+  }
+  /* "Maya Lin \u00B7 VP Design" -> ["Maya Lin", "VP Design"] */
+  function fields(s, d) {
+    var a = String(s == null ? "" : s).split(/\s*[\u00B7|]\s*/).filter(function (x) { return x !== ""; });
+    return a.length ? a : [d || ""];
+  }
+  /* Glyphs that many fonts do not have are drawn as icons instead. */
+  function plain(s) { return String(s == null ? "" : s).replace(/[\u2190-\u21FF\u2713\u2714\u2705]/g, "").replace(/\s+$/, "").replace(/^\s+/, ""); }
+
   /* 12480 -> "12,480" and 12480 -> "12.5K", for values that come from pasted data. */
   function comma(v) {
     var w = String(Math.round(Math.abs(v)));
@@ -1398,9 +1422,10 @@
   }
 
   return {
-    CURVES: CURVES, ICONS: ICONS, EASE: { OUT: OUT, INOUT: INOUT, EVEN: EVEN, IN: IN, SOFT: SOFT, WHIP: WHIP, BACK: BACK, SINE: SINE, GO: GO, STOP: STOP, HOLD: HOLD },
-    define: define, add: add, added: ADDED, sample: sample, get: get, contentsFor: contentsFor, registry: REG, samples: SAMPLES,
-    build: build, sizeOf: sizeOf, inside: inside, palette: palette, color: color, durationOf: durationOf,
-    at: at, wordsAt: wordsAt, look: look, countText: countText, textWidth: textWidth, wrap: wrap, fontNames: fontNames, mix: mix, hexRgb: hexRgb, comma: comma, short: short
+    CURVES: CURVES, EASE: { OUT: OUT, INOUT: INOUT, EVEN: EVEN, IN: IN, SOFT: SOFT, WHIP: WHIP, BACK: BACK, SINE: SINE, GO: GO, STOP: STOP, HOLD: HOLD },
+    define: define, add: add, added: ADDED, sample: sample, get: get, contentsFor: contentsFor, samples: SAMPLES,
+    build: build, sizeOf: sizeOf, inside: inside, palette: palette, color: color,
+    at: at, wordsAt: wordsAt, look: look, countText: countText, textWidth: textWidth, wrap: wrap, mix: mix, comma: comma, short: short,
+    num: num, lim: clamp, sum: sum, unit: unit, noise: noise, mmss: mmss, amount: amount, list: list, fields: fields, plain: plain
   };
 });

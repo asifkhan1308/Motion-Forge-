@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Only the panel's own files run. The one address it may talk to is the license check. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; font-src 'self' file:; img-src 'self' file: data: blob:; connect-src https://api.gumroad.com; base-uri 'none'; form-action 'none'; object-src 'none'" />
   <title>MotionForge</title>
   <link rel="stylesheet" href="css/panel.css" />
 </head>
@@ -17,6 +19,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="lib/CSInterface.js"></script>
+  <script src="../core/safe.js"></script>
   <script src="../core/spring.js"></script>
   <script src="../core/easing.js"></script>
   <script src="../core/sequence.js"></script>
@@ -34,11 +37,11 @@
   <script src="../core/templates/reel.js"></script>
   <script src="../core/templates/app.js"></script>
   <script src="../core/templates/social.js"></script>
-<script src="../core/templates/shop.js"></script>
-<script src="../core/templates/more-ui.js"></script>
-<script src="../core/templates/more-data.js"></script>
-<script src="../core/templates/more-flow.js"></script>
-<script src="../core/templates/more-scene.js"></script>
+  <script src="../core/templates/shop.js"></script>
+  <script src="../core/templates/more-ui.js"></script>
+  <script src="../core/templates/more-data.js"></script>
+  <script src="../core/templates/more-flow.js"></script>
+  <script src="../core/templates/more-scene.js"></script>
   <script src="../core/saas.js"></script>
   <script src="../core/project-jsx.js"></script>
   <script src="../core/ae-export.js"></script>
@@ -50,6 +53,7 @@
   <script src="../core/selftest.js"></script>
   <script src="../core/product.js"></script>
   <script src="../core/license.js"></script>
+  <script src="js/util.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/backends/cep.js"></script>
   <script src="js/backends/uxp.js"></script>

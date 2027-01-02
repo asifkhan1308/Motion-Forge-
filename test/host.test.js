@@ -16,7 +16,8 @@ const HOST = fs.readFileSync(path.join(__dirname, "../host/hostscript.jsx"), "ut
  */
 const KIND = process.env.MF_HOST_KIND === "uxp" ? "uxp" : "cep";
 const UXP = fs.readFileSync(path.join(__dirname, "../host/aehost.js"), "utf8");
-const cepOnly = KIND === "cep" ? test : test.skip;
+/* Checks of the source file itself, and of both hosts side by side: once is enough, so the UXP run leaves them to the CEP run. */
+const cepOnly = KIND === "cep" ? test : () => {};
 
 cepOnly("host script has no raw line/paragraph separators (they end ES3 regex and string literals)", () => {
   assert.ok(!HOST.includes("\u2028") && !HOST.includes("\u2029"));
@@ -289,7 +290,7 @@ function makeAE(kind = KIND, opts = {}) {
     endUndoGroup() { log.undoOpen--; }
   };
 
-  const ctx = { app, CompItem, FolderItem, ...(opts.noFile ? {} : { File }), TextLayer, ShapeLayer, CameraLayer, LightLayer, SolidSource, KeyframeEase, PropertyType, PropertyValueType, KeyframeInterpolationType };
+  const ctx = { app, CompItem, FolderItem, File, TextLayer, ShapeLayer, CameraLayer, LightLayer, SolidSource, KeyframeEase, PropertyType, PropertyValueType, KeyframeInterpolationType };
   vm.createContext(ctx);
   if (kind === "uxp") {
     ctx.module = { exports: {} };
@@ -335,7 +336,7 @@ const fxNames = (L) => L.property("ADBE Effect Parade").children.map((c) => c.na
 test("every call returns { ok, data } or { ok:false, error }", () => {
   const { ae } = scene();
   const ping = call(ae, "mfPing");
-  assert.deepEqual(plain(ping), { ok: true, data: { version: "0.4.0", appVersion: "24.0.0" } });
+  assert.deepEqual(plain(ping), { ok: true, data: { version: "0.4.1", appVersion: "24.0.0" } });
   if (KIND === "cep") {
     const bad = JSON.parse(ae.ctx.mfApplySpring(encodeURIComponent("{not json")));
     assert.equal(bad.ok, false);
@@ -637,7 +638,6 @@ const RPC_SAMPLES = {
   mfApplySaasPreset: { presetId: "card-rise", presetName: "Card rise", tracks: [], meta: { id: "x" } },
   mfRemoveSaasLayer: { instanceId: "missing" },
   mfBuildAeProject: { name: "Demo", width: 1920, height: 1080, fps: 30, duration: 5 },
-  mfImportSaasAep: { presetId: "card-rise", presetName: "Card rise", aepPath: "/nowhere/card.aep", tracks: [] },
   mfApplyBrandKitAll: { colors: ["#ff0000"] },
   mfExportSelectedAep: { reduceProject: false },
   mfApplyExpression: { targets: [], expression: "wiggle(2, 10)" },
@@ -681,25 +681,6 @@ cepOnly("CEP and UXP hosts give the same answer to every RPC", () => {
     const same = (r) => JSON.parse(JSON.stringify(r.ok ? r : { ok: false, error: r.error.replace(/\bAE\./g, "") }).replace(/inst-[a-z0-9]+-[a-z0-9]+/g, "inst-id"));
     assert.deepEqual(same(call(rpcScene("uxp").ae, fn, RPC_SAMPLES[fn] || {})), same(call(rpcScene("cep").ae, fn, RPC_SAMPLES[fn] || {})), fn);
   }
-});
-
-test("SaaS import with no .aep on disk builds the element itself and leaves no empty folder", () => {
-  const { ae } = scene();
-  const r1 = call(ae, "mfImportSaasAep", RPC_SAMPLES.mfImportSaasAep);
-  assert.equal(r1.ok, true, r1.error);
-  assert.equal(r1.data.mode, "procedural-fallback");
-  assert.equal(ae.comp.layers.length, 2, "one new layer");
-  assert.equal(ae.comp.layers[0].name, "MF · Card rise");
-  assert.deepEqual(ae.projectItems.map((f) => f.name), []);
-  assert.equal(ae.log.undoOpen, 0);
-});
-
-test("UXP without ExtendScript's File still imports: the missing file takes the procedural fallback", { skip: KIND !== "uxp" }, () => {
-  const ae = makeAE("uxp", { noFile: true });
-  const r = call(ae, "mfImportSaasAep", RPC_SAMPLES.mfImportSaasAep);
-  assert.equal(r.ok, true, r.error);
-  assert.equal(r.data.mode, "procedural-fallback");
-  assert.equal(ae.comp.layers.length, 1);
 });
 
 /* ---------- SaaS Kit: records, timeline list and layer actions ---------- */

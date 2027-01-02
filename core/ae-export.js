@@ -12,21 +12,18 @@
  */
 (function (root, factory) {
   var inPage = typeof window !== "undefined" && window.document;
-  var api = inPage ? factory(window.MF.saas, window.MF.projectJsx) : factory(require("./saas.js"), require("./project-jsx.js"));
+  var api = inPage ? factory(window.MF.saas, window.MF.projectJsx, window.MF.safe) : factory(require("./saas.js"), require("./project-jsx.js"), require("./safe.js"));
   if (inPage) { window.MF.aeExport = api; } else { module.exports = api; }
-})(this, function (saas, source) {
+})(this, function (saas, source, safe) {
   "use strict";
 
-  /* Text as an ES3 literal in plain ASCII: a .jsx file is read in the system's code page. */
-  function literal(v) {
-    return JSON.stringify(v).replace(/[\u007f-\uffff]/g, function (ch) { return "\\u" + ("000" + ch.charCodeAt(0).toString(16)).slice(-4); });
-  }
+  var literal = safe.literal;
 
   /* Data with a line per entry down to the layers of a template, so the file can be read and compared. */
   var OPEN = { items: 1, build: 1, layers: 1 };
   function layout(v, pad, open) {
     var inner = pad + "  ", list = Array.isArray(v);
-    if (!open || !v || typeof v !== "object" || (list && !v.length)) { return literal(v === undefined ? null : v); }
+    if (!open || !v || typeof v !== "object" || (list && !v.length)) { return literal(v); }
     return (list ? "[" : "{") + "\n" + (list
       ? v.map(function (x) { return inner + layout(x, inner, open !== "layers"); })
       : Object.keys(v).filter(function (k) { return v[k] !== undefined; }).map(function (k) { return inner + literal(k) + ": " + layout(v[k], inner, OPEN[k] ? k : false); })
@@ -59,7 +56,7 @@
       markers: kit.markers || [],
       items: items
     };
-    var plain = literal(name).slice(1, -1).replace(/\*\//g, "* /");
+    var plain = safe.comment(name);
     return [
       "/*",
       " * MotionForge project: " + plain,

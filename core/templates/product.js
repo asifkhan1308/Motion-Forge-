@@ -9,16 +9,8 @@
   "use strict";
 
   var D = P.define, E = P.EASE;
+  var num = P.num, lim = P.lim, plain = P.plain, split = P.fields;
 
-  function num(v, d) { v = Number(v); return isNaN(v) ? d : v; }
-  function lim(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-  /* "Maya Lin · VP Design" -> ["Maya Lin", "VP Design"] */
-  function split(s, d) {
-    var a = String(s == null ? "" : s).split(/\s*[\u00B7|]\s*/).filter(function (x) { return x !== ""; });
-    return a.length ? a : [d || ""];
-  }
-  /* Glyphs that many fonts do not have are drawn as icons instead. */
-  function plain(s) { return String(s == null ? "" : s).replace(/[\u2190-\u21FF\u2713\u2714\u2705]/g, "").replace(/\s+$/, "").replace(/^\s+/, ""); }
   function glowEdge(k, w, h, amount) {
     if (amount > 0) { k.g("Border glow", { fade: [0.1, 0.4], pulse: null }, function () { k.box(0, 0, w, h, { s: "primary/75", sw: Math.max(3, amount * 0.6), rr: k.cr }); }, { blur: amount * 1.5 }); k.layer("Inside"); }
   }

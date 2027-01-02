@@ -442,7 +442,6 @@
     TOTAL_DURATION: TOTAL_DURATION,
     getBeatById: getBeatById,
     getBeatAtTime: getBeatAtTime,
-    beatSettings: beatSettings,
     beatPayload: beatPayload,
     masterKit: masterKit,
     buildMasterAeProjectScript: buildMasterAeProjectScript,

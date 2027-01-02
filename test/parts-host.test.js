@@ -94,7 +94,7 @@ for (const kind of ["cep", "uxp"]) {
     assert.deepEqual(seen, ST.steps(deps).map((s) => s.id), "steps report in order");
     for (const fn of ["mfApplySpring", "mfLtRename", "mfApplySaasPreset", "mfSelfTestParts", "mfComposerApply"]) { assert.ok(deps.calls.includes(fn), fn); }
     assert.deepEqual(items(), was, "your folder and solid stay, everything the test made is gone");
-    const text = ST.format(report, { panel: "0.4.0", host: kind, ae: "24.0", os: "test" });
+    const text = ST.format(report, { panel: "0.4.1", host: kind, ae: "24.0", os: "test" });
     assert.match(text, new RegExp("Result: " + report.total + " of " + report.total + " passed"));
     assert.doesNotMatch(text, /FAIL/);
   });

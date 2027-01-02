@@ -9,7 +9,7 @@
 
   var P = MF.saasParts;
 
-  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+  var clamp = MF.util.clamp;
   function css(c, a) {
     return "rgba(" + Math.round(c[0] * 255) + "," + Math.round(c[1] * 255) + "," + Math.round(c[2] * 255) + "," + clamp((c[3] == null ? 1 : c[3]) * (a == null ? 1 : a), 0, 1).toFixed(3) + ")";
   }

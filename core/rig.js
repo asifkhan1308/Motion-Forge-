@@ -129,7 +129,6 @@
   }
 
   return {
-    RIG_VERSION: RIG_VERSION,
     LEGACY_SLIDERS: LEGACY_SLIDERS,
     labels: labels,
     sliderNames: sliderNames,

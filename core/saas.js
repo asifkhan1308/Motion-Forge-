@@ -13,12 +13,13 @@
     (typeof window !== "undefined" && window.MF && window.MF.saasCatalog) || (typeof require === "function" ? require("./saas-catalog.js") : null),
     (typeof window !== "undefined" && window.MF && window.MF.easing) || (typeof require === "function" ? require("./easing.js") : null),
     (typeof window !== "undefined" && window.MF && window.MF.spring) || (typeof require === "function" ? require("./spring.js") : null),
-    (typeof window !== "undefined" && window.MF && window.MF.saasParts) || (typeof require === "function" ? require("./saas-parts.js") : null)
+    (typeof window !== "undefined" && window.MF && window.MF.saasParts) || (typeof require === "function" ? require("./saas-parts.js") : null),
+    (typeof window !== "undefined" && window.MF && window.MF.safe) || (typeof require === "function" ? require("./safe.js") : null)
   );
   if (typeof window !== "undefined" && window.document) { window.MF = window.MF || {}; window.MF.saas = api; }
   else if (typeof module === "object" && module.exports) { module.exports = api; }
   else { root.MF = root.MF || {}; root.MF.saas = api; }
-})(this, function (catalog, easingMod, springMod, partsMod) {
+})(this, function (catalog, easingMod, springMod, partsMod, safe) {
   "use strict";
 
   var CATEGORIES = catalog ? catalog.CATEGORIES : [];
@@ -405,13 +406,13 @@
     if (typeof p.category !== "string" || !p.category.trim()) {
       errors.push("category is required.");
     }
-    if (!VALID_TYPES[p.type]) {
+    if (typeof p.type !== "string" || !VALID_TYPES.hasOwnProperty(p.type)) {
       errors.push("type must be component, modifier, or transition.");
     }
     if (typeof p.defaultDuration !== "number" || !isFinite(p.defaultDuration) || p.defaultDuration < 0.05 || p.defaultDuration > 15) {
       errors.push("defaultDuration must be between 0.05 and 15 seconds.");
     }
-    if (!(p.easing instanceof Array) || p.easing.length !== 4) {
+    if (!Array.isArray(p.easing) || p.easing.length !== 4 || !p.easing.every(function (n) { return typeof n === "number" && isFinite(n); })) {
       errors.push("easing must be [x1, y1, x2, y2].");
     }
     if (p.controls != null) {
@@ -419,13 +420,75 @@
       else {
         for (i = 0; i < p.controls.length; i++) {
           c = p.controls[i];
-          if (!c || typeof c.key !== "string" || !VALID_CTRL_TYPES[c.type]) {
+          if (!c || !safe.key(c.key) || typeof c.type !== "string" || !VALID_CTRL_TYPES.hasOwnProperty(c.type)) {
             errors.push("control[" + i + "] requires valid key and type.");
           }
         }
       }
     }
     return { ok: errors.length === 0, errors: errors };
+  }
+
+  var TRACKS = ["scale", "positionX", "positionY", "opacity", "rotateX", "rotateY", "rotateZ", "blur"];
+
+  /* One end of a track: a number, "ctrl.key", "ctrl.key * 0.65", or a list of those. */
+  function trackValue(v) {
+    if (Array.isArray(v)) { return v.length && v.length <= 3 && v.every(function (x) { return !Array.isArray(x) && trackValue(x) != null; }) ? v.slice() : null; }
+    return (typeof v === "number" && isFinite(v)) || (typeof v === "string" && /^ctrl\.[a-zA-Z]\w*(\s*\*\s*-?\d+(\.\d+)?)?$/.test(v)) ? v : null;
+  }
+
+  function importControl(c) {
+    var out = { key: c.key, label: safe.text(c.label, 60, c.key), type: c.type }, opts;
+    if (c.type === "slider") {
+      out.min = safe.number(c.min, -1e5, 1e5, 0); out.max = Math.max(out.min + 0.01, safe.number(c.max, -1e5, 1e5, 100));
+      out.step = safe.number(c.step, 0.001, 1e5, 1); out.unit = safe.text(c.unit, 8); out["default"] = safe.number(c["default"], out.min, out.max, out.min);
+    } else if (c.type === "toggle") { out["default"] = c["default"] === true; }
+    else {
+      /* As written: a leading space or a line break can be part of the design. */
+      out["default"] = typeof c["default"] === "string" ? c["default"].slice(0, 5000) : "";
+      if (c.type === "select") {
+        opts = (Array.isArray(c.options) ? c.options : []).map(function (o) { return safe.text(o, 60); }).filter(Boolean).slice(0, 50);
+        out.options = opts.length ? opts : [out["default"] || "default"];
+        out["default"] = safe.oneOf(out["default"], out.options, out.options[0]);
+      }
+    }
+    return out;
+  }
+
+  /*
+   * A template from a file, or from the list saved on this computer:
+   * { ok, errors, preset }. preset has only known fields, each of the right
+   * type, so a template from someone else cannot break the tab.
+   */
+  function importPreset(p) {
+    var v = validatePreset(p), k, tracks = {}, out;
+    if (!v.ok) { return v; }
+    k = p.keyframes && typeof p.keyframes === "object" ? p.keyframes : {};
+    TRACKS.forEach(function (name) {
+      var t = k.tracks && k.tracks[name], o = {}, any = false;
+      if (!t || typeof t !== "object") { return; }
+      ["from", "to", "offsetFrom", "offsetTo"].forEach(function (end) { var x = trackValue(t[end]); if (x != null) { o[end] = x; any = true; } });
+      if (any) { tracks[name] = o; }
+    });
+    out = {
+      id: p.id, name: safe.text(p.name, 60, "Template"), category: safe.text(p.category, 40), type: p.type, aeType: safe.text(p.aeType, 20, "comp"),
+      style: safe.text(p.style, 40, "SaaS"), popular: false, description: safe.text(p.description, 300),
+      tags: (Array.isArray(p.tags) ? p.tags : []).map(function (t) { return safe.text(t, 30); }).filter(Boolean).slice(0, 20),
+      defaultDuration: p.defaultDuration, easing: p.easing.slice(),
+      easingProfile: safe.oneOf(p.easingProfile, EASING_PROFILES.map(function (e) { return e.id; }), "custom"),
+      overshoot: safe.number(p.overshoot, 0, 100, 0), renderVariant: safe.id(p.renderVariant) || p.id,
+      aspectRatios: ["16:9", "9:16", "1:1"], autoResize: p.autoResize === true, responsiveTime: p.responsiveTime !== false,
+      supportsCsv: p.supportsCsv === true, defaultCsv: typeof p.defaultCsv === "string" ? p.defaultCsv.slice(0, 20000) : "",
+      bestFor: safe.text(p.bestFor, 300), tip: safe.text(p.tip, 300), loopDefault: p.loopDefault === true,
+      controls: (p.controls || []).slice(0, 60).map(importControl),
+      keyframes: {
+        aeLayerKind: safe.text(k.aeLayerKind, 40, p.type === "modifier" ? "modifier" : "shape-window"),
+        dimensions: [0, 1].map(function (i) { return safe.number(k.dimensions && k.dimensions[i], 1, 8000, i ? 600 : 960); }),
+        threeD: k.threeD === true, blurFrom: safe.number(k.blurFrom, 0, 200, 0), tracks: tracks
+      }
+    };
+    if (safe.text(p.sfxKind, 20)) { out.sfxKind = safe.text(p.sfxKind, 20); }
+    return { ok: true, errors: [], preset: out };
   }
 
   /* ---------- After Effects Host Payload Compiler ---------- */
@@ -766,6 +829,14 @@
   }
 
   /* The same settings in another brand kit: colours, fonts, corners and surface. */
+  /* A saved brand kit with every field it needs; a colour that is not one becomes the default's. */
+  function importBrand(v) {
+    var base = Object.assign({}, BRAND_THEMES[0], { transparent: false }), b = safe.like(v, base);
+    Object.keys(base).forEach(function (k) { if (/^#/.test(base[k]) && !/^#[0-9a-f]{6}$/i.test(b[k])) { b[k] = base[k]; } });
+    b.borderRadius = safe.number(b.borderRadius, 0, 200, base.borderRadius);
+    return b;
+  }
+
   function withBrand(settings, brand) {
     var st = clone(settings);
     st.brand = clone(brand);
@@ -979,9 +1050,9 @@
     parseChartData: parseChartData,
     parts: partsMod,
     evaluateProgress: evaluateProgress,
-    progressKeys: progressKeys,
-    progressAt: progressAt,
     validatePreset: validatePreset,
+    importPreset: importPreset,
+    importBrand: importBrand,
     buildApplyPayload: buildApplyPayload,
     buildContents: buildContents,
     contentsOf: contentsOf,
@@ -990,12 +1061,9 @@
     roleOf: roleOf,
     planSequence: planSequence,
     effectiveDuration: effectiveDuration,
-    enterShare: enterShare,
-    outerMotion: outerMotion,
     outerAt: outerAt,
     setControl: setControl,
     floatBy: floatBy,
-    fitScale: fitScale,
     cardScale: cardScale,
     frameOf: frameOf,
     updatePayload: updatePayload,

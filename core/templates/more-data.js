@@ -10,21 +10,13 @@
   "use strict";
 
   var A = P.add, E = P.EASE;
+  var num = P.num, lim = P.lim, amount = P.amount, sum = P.sum, parts = P.list;
 
-  function num(v, d) { v = Number(v); return isNaN(v) ? d : v; }
-  function lim(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-  function parts(s, n, d) {
-    var a = String(s == null ? "" : s).split(",").map(function (x) { return x.trim(); }).filter(Boolean);
-    while (a.length < n && d && d[a.length]) { a.push(d[a.length]); }
-    return a.slice(0, n);
-  }
   /* "20, 34, 51" -> [20, 34, 51]; d when there are fewer than two numbers in it. */
   function nums(s, n, d) {
     var a = String(s == null ? "" : s).split(",").map(function (x) { return parseFloat(x); }).filter(function (x) { return !isNaN(x); }).slice(0, n);
     return a.length > 1 ? a : d;
   }
-  function amount(s, d) { var m = /-?[\d,]*\.?\d+/.exec(String(s)); return m ? Number(m[0].replace(/,/g, "")) : d; }
-  function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
 
   /* ---------- Charts ---------- */
 

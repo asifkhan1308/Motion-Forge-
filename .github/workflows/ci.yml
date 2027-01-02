@@ -8,6 +8,7 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Actions are pinned to exact commits, so a moved tag cannot change what runs here.
 permissions:
   contents: read
 
@@ -20,16 +21,21 @@ jobs:
   test:
     name: Tests and release zip
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: The main user flows in Chrome
+        run: npm run test:browser
       - run: npm run build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: MotionForge-zip
           path: dist/*.zip
@@ -37,11 +43,14 @@ jobs:
   gumroad:
     name: Live Gumroad license API check
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
       - run: node scripts/check-gumroad.js
         env:
           GUMROAD_PRODUCT_ID: ${{ vars.GUMROAD_PRODUCT_ID }}
@@ -49,11 +58,14 @@ jobs:
   windows:
     name: Windows installer and signed .zxp
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
       - run: npm ci
       - name: Build (the release folder and installers, as in the zip)
         run: node scripts/build.js
@@ -94,7 +106,10 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $tool = "$env:RUNNER_TEMP\ZXPSignCmd.exe"
-          Invoke-WebRequest "https://raw.githubusercontent.com/Adobe-CEP/CEP-Resources/master/ZXPSignCMD/4.1.103/win64/ZXPSignCmd.exe" -OutFile $tool
+          # One exact commit, and the file has to match this checksum before it may run or see the certificate.
+          Invoke-WebRequest "https://raw.githubusercontent.com/Adobe-CEP/CEP-Resources/5fd8f99eb0c53f8facff8179c031bfdb837fdb4d/ZXPSignCMD/4.1.103/win64/ZXPSignCmd.exe" -OutFile $tool
+          $sum = (Get-FileHash $tool -Algorithm SHA256).Hash
+          if ($sum -ne "dc2e711a46504830062ac1afede1f8ee08c1e21399b6c30d7d38cf907c35bcf5") { throw "ZXPSignCmd.exe has an unexpected checksum: $sum" }
           $version = (Get-Content package.json | ConvertFrom-Json).version
           $cert = "$env:RUNNER_TEMP\cert.p12"
           # A stable certificate from repository secrets when you add one; otherwise a fresh self-signed one.
@@ -112,7 +127,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "signing failed" }
           & $tool -verify $zxp -certinfo
           if ($LASTEXITCODE -ne 0) { throw "verification failed" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: MotionForge-zxp-windows
           path: dist/*.zxp
@@ -122,11 +137,14 @@ jobs:
     # GitHub's Apple-silicon pool (macos-latest) has had no free machines; the
     # installer is plain bash and behaves the same on Intel and Apple silicon.
     runs-on: macos-15-intel
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
       - run: npm ci
       - run: node scripts/build.js
       - name: Install from the release zip with the Mac's own bash 3.2, as a double-click would
